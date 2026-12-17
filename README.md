@@ -42,6 +42,49 @@ Claude app: upload the `.skill` file from the
 MCP setup for Claude Desktop, Cursor, VS Code, Codex and Gemini CLI, manual install and agents
 without skills: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
+## Session mode: one command for the whole chat
+
+Invoke the skill once at the start of a conversation and it stays in that chat's context:
+from the first message Claude answers compactly, loads context on demand, keeps a silent
+ledger of decisions and offers a handoff when a phase ends. Claude confirms with one line; say
+**"normal mode"** (or "modo normal") to turn it off.
+
+### Start it: the right `/` for each environment
+
+| Where | Type this as your first message |
+|---|---|
+| Claude app (web, desktop, mobile) | `/bitfryx-token-optimizer`, or type `/`, search "bitfryx" and pick it. You can add your first task after it. |
+| Claude Code, skill installed with `npx skills` or copied | `/bitfryx-token-optimizer session` |
+| Claude Code, installed as a plugin | `/bitfryx-token-optimizer:bitfryx-token-optimizer session` (type `/bitfryx` and use autocomplete) |
+| Codex, Cursor, GitHub Copilot, Gemini CLI | *"Use the bitfryx-token-optimizer skill in session mode"* (plain text works in every agent) |
+
+Saying *"session mode"* or *"modo sesión"* in any chat where the skill is installed works too.
+
+### Make it the default (no command needed)
+
+| Where | What to set |
+|---|---|
+| Claude app, one Project (recommended) | Add the line below to the Project's instructions. Only that Project's chats use it. |
+| Claude app, every chat | Add the line below in **Settings → Instructions for Claude** (personal preferences). |
+| Claude Code, plugin installed | Run `bitfryx session on` (or `python skills/bitfryx-token-optimizer/scripts/bto.py -C . session on`) in the project. The plugin's SessionStart hook then injects the rules at every start, `/clear` and compaction. `session off` turns it off; `BTO_SESSION_MODE=1` in your Claude Code `env` settings turns it on everywhere. Needs `bash` (Git Bash on Windows). |
+| Claude Code without the plugin | Add the line below to the project's `CLAUDE.md`. |
+| Codex, Cursor, Copilot, Gemini CLI | Add the line below to `AGENTS.md` (or `.cursor/rules`, `.github/copilot-instructions.md`, `GEMINI.md`). |
+
+Line to copy:
+
+```text
+Use the bitfryx-token-optimizer skill in session mode from the first message of every conversation.
+```
+
+In Spanish: `Usá el skill bitfryx-token-optimizer en modo sesión desde el primer mensaje de cada conversación.`
+
+**Cost and limits.** Invoking the skill costs about 1.3k tokens once; the Claude Code hook adds
+about 470 tokens when the project turned it on and nothing when it did not. It changes how the
+conversation is handled from that moment on; it does not shrink what was already in the chat,
+and the Claude app exposes no live token counter. In very long chats the history may be
+summarized: in Claude Code the hook re-applies the rules after compaction; elsewhere, invoke
+the skill again or start a new chat from the handoff.
+
 ## Claude Desktop, step by step
 
 There are two routes, and they work well together:
@@ -147,6 +190,7 @@ python $S/log_trim.py app.log --grep ORD-10      # trimmed log
 ```
 skills/bitfryx-token-optimizer/   # the skill (SKILL.md, references/, scripts/)
 .claude-plugin/                   # Claude Code plugin and marketplace manifests
+hooks/                            # opt-in SessionStart hook for session mode (Claude Code)
 integrations/AGENTS.md            # core rules for agents without skills
 docs/INSTALL.md                   # every install route
 tests/                            # unittest suite (no dependencies)
@@ -169,6 +213,30 @@ extractos con número de línea en vez de archivos enteros, workflows de n8n com
 recortados y handoffs para seguir en un chat nuevo. Instalación: `npx skills add
 apinett/bitfryx-token-optimizer`, el plugin de Claude Code de arriba, o el archivo `.skill` de
 la última release para la app de Claude. El skill entiende pedidos en español.
+
+### Modo sesión: un comando para todo el chat
+
+Invocá el skill una vez al principio y queda activo en ese chat: respuestas compactas, contexto
+a demanda, minuta interna de decisiones y aviso de handoff al terminar cada fase. Claude lo
+confirma en una línea; para apagarlo decí **"modo normal"**.
+
+| Dónde | Qué escribir como primer mensaje |
+|---|---|
+| App de Claude (web, escritorio, celular) | `/bitfryx-token-optimizer`, o escribí `/`, buscá "bitfryx" y elegilo |
+| Claude Code (skill instalado con `npx skills` o copiado) | `/bitfryx-token-optimizer session` |
+| Claude Code (instalado como plugin) | `/bitfryx-token-optimizer:bitfryx-token-optimizer session` (escribí `/bitfryx` y usá el autocompletado) |
+| Codex, Cursor, Copilot, Gemini CLI | *"Usá el skill bitfryx-token-optimizer en modo sesión"* |
+
+Para que quede **por defecto** sin escribir nada, pegá esta línea en las instrucciones de un
+Proyecto de Claude (recomendado), en **Configuración → Instrucciones para Claude** (todos los
+chats), en `CLAUDE.md` o en `AGENTS.md`:
+
+```text
+Usá el skill bitfryx-token-optimizer en modo sesión desde el primer mensaje de cada conversación.
+```
+
+En Claude Code con el plugin, también podés correr `bitfryx session on` en el proyecto: el hook
+aplica las reglas al iniciar cada sesión y después de cada compactación (`session off` lo apaga).
 
 ### Claude Desktop paso a paso
 

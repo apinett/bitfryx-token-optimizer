@@ -30,8 +30,10 @@ On Claude Code 2.1.275 or later, one step also works:
 /plugin install bitfryx-token-optimizer --marketplace apinett/bitfryx-token-optimizer
 ```
 
-The plugin only loads the skill (about 190 tokens always loaded for its description, about 1.3k
-when it fires). It starts no MCP server; add one yourself if you want it (see below).
+The plugin loads the skill (about 190 tokens always loaded for its description, about 1.3k
+when it fires) and an opt-in SessionStart hook for session mode: it stays silent unless a
+project runs `bitfryx session on` (see the README's "Session mode"). It starts no MCP server;
+add one yourself if you want it (see below).
 
 ## Claude app (web, desktop, mobile)
 

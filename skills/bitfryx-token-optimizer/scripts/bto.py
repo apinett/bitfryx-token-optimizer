@@ -35,7 +35,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
+SESSION_MARKER = "session-mode"  # <project>/.bitfryx/session-mode turns the Claude Code session hook on
 DEFAULT_COUNT_MODEL = "claude-sonnet-5-5"
 STATE = ".bitfryx"
 DB_NAME = "index.sqlite3"
@@ -656,6 +657,8 @@ def main(argv=None):
     x = sub.add_parser("memory"); x.add_argument("query", nargs="?", default=""); x.add_argument("--limit", type=int, default=10)
     x = sub.add_parser("forget"); x.add_argument("id", type=int)
     x = sub.add_parser("handoff"); x.add_argument("action", choices=["save", "show"]); x.add_argument("source", nargs="?", default="-")
+    x = sub.add_parser("session", help="turn the Claude Code session-mode hook on/off for this project")
+    x.add_argument("action", choices=["on", "off", "status"])
     x = sub.add_parser("tokens"); x.add_argument("paths", nargs="+")
     x.add_argument("--exact", action="store_true",
                    help="also count with a provider tokenizer (Anthropic API key or tiktoken); sends redacted text")
@@ -705,6 +708,19 @@ def main(argv=None):
         return
     if a.cmd == "scan":
         out(scan(root))
+        return
+    if a.cmd == "session":
+        marker = root / STATE / SESSION_MARKER
+        if a.action == "on":
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        elif a.action == "off" and marker.exists():
+            marker.unlink()
+        on = marker.exists()
+        out({"session_mode": on, "marker": str(marker)},
+            ("Session mode ON for this project: Claude Code will start every session (and every "
+             "compaction) with the BTO session rules." if on else
+             "Session mode OFF for this project.") + f"\nMarker: {marker}")
         return
     con = connect(root)
     try:

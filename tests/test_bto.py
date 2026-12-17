@@ -283,6 +283,57 @@ class ExactCountTests(unittest.TestCase):
             self.assertEqual(method, "tiktoken:gpt-4o")
 
 
+class SessionModeTests(unittest.TestCase):
+    HOOK = ROOT / "hooks" / "session-start.sh"
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def bto(self, *args):
+        r = subprocess.run([sys.executable, str(SCRIPTS / "bto.py"), "--json", "-C", str(self.dir), *args],
+                           capture_output=True, text=True, encoding="utf-8", check=True)
+        return json.loads(r.stdout)
+
+    def hook(self, **env):
+        e = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.dir), CLAUDE_PLUGIN_ROOT=str(ROOT), **env)
+        if "BTO_SESSION_MODE" not in env:
+            e.pop("BTO_SESSION_MODE", None)
+        return subprocess.run(["bash", str(self.HOOK)], capture_output=True, text=True, encoding="utf-8",
+                              env=e, check=True).stdout
+
+    def test_session_on_off_status(self):
+        self.assertFalse(self.bto("session", "status")["session_mode"])
+        self.assertTrue(self.bto("session", "on")["session_mode"])
+        self.assertTrue((self.dir / ".bitfryx" / "session-mode").exists())
+        self.assertFalse(self.bto("session", "off")["session_mode"])
+
+    def test_skill_has_session_block(self):
+        skill = (ROOT / "skills" / "bitfryx-token-optimizer" / "SKILL.md").read_text(encoding="utf-8")
+        start, end = skill.index("<!-- session-mode:start -->"), skill.index("<!-- session-mode:end -->")
+        self.assertIn("## Session mode", skill[start:end])
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "hook test needs a POSIX bash")
+    def test_hook_is_opt_in(self):
+        self.assertEqual(self.hook(), "")
+        self.bto("session", "on")
+        out = self.hook()
+        self.assertIn("session mode is ON", out)
+        self.assertIn("## Session mode", out)
+        self.assertNotIn("session-mode:start", out)
+        self.assertEqual(self.hook(BTO_SESSION_MODE="0"), "")
+        self.bto("session", "off")
+        self.assertIn("## Session mode", self.hook(BTO_SESSION_MODE="1"))
+
+    def test_hooks_json_points_to_script(self):
+        cfg = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        cmd = cfg["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh", cmd)
+        self.assertTrue(self.HOOK.exists())
+
+
 class CliAndManifestTests(unittest.TestCase):
     def test_doctor_and_tokens(self):
         r = subprocess.run([sys.executable, str(SCRIPTS / "bto.py"), "doctor"], capture_output=True, text=True,

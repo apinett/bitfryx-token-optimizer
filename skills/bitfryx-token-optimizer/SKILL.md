@@ -1,6 +1,6 @@
 ---
 name: bitfryx-token-optimizer
-description: Saves tokens and context in everyday AI-assisted work. Instead of pasting whole files, exports or logs, it builds a project map and a line-numbered context pack from a local SQLite index, shrinks n8n workflows, trims logs, spreadsheets and PDFs, and writes a handoff to continue in a fresh chat. Use it whenever the user wants to save tokens or context, the conversation is already long, work starts or resumes on a repository, a large n8n workflow, log, traceback, spreadsheet or file is about to be read or pasted, or the user asks to "summarize so I can continue in a new chat", even without saying "tokens". Also in Spanish (ahorrar tokens, contexto, "resumí para seguir en otro chat").
+description: Saves tokens and context in everyday AI-assisted work. Instead of pasting whole files, exports or logs, it builds a project map and a line-numbered context pack from a local SQLite index, shrinks n8n workflows, trims logs, spreadsheets and PDFs, and writes a handoff to continue in a fresh chat. Use it whenever the user wants to save tokens or context, the conversation is already long, work starts or resumes on a repository, a large n8n workflow, log, traceback, spreadsheet or file is about to be read or pasted, or the user asks to "summarize so I can continue in a new chat", even without saying "tokens". Also starts a persistent session mode when invoked at the start of a chat or asked for "session mode". Also in Spanish (ahorrar tokens, contexto, modo sesión, "resumí para seguir en otro chat").
 license: MIT
 ---
 
@@ -9,6 +9,32 @@ license: MIT
 The cheapest context is the context you never load. Before reading or pasting something
 large, find the smallest form that is still enough to decide well. Saving tokens never
 justifies guessing: if a trimmed view lacks evidence, climb one step and read more.
+
+<!-- session-mode:start -->
+## Session mode
+
+Turn it on when the skill is invoked at the start of a conversation or with the word "session"
+(e.g. `/bitfryx-token-optimizer session`), when the user says "session mode", "modo sesión" or
+"modo ahorro", or when project or agent instructions ask for it. Confirm once, in one line and
+in the user's language (e.g. "BTO session mode on: compact answers, context on demand, handoff
+when a phase ends."), then apply these rules to every turn until the user says "normal mode" /
+"modo normal":
+
+1. **Answer at the size of the question.** No preambles, recaps or restating the request.
+   For code, only the changed blocks, anchored by file and function or line.
+2. **Context on demand.** Before reading or pasting anything large, use the context ladder
+   below: map or outline first, then excerpts or exact ranges, the whole file last.
+3. **Narrow tool output.** Ask tools for what you need (`head`, `grep`, ranges, filters) and
+   never echo their output back; refer to it ("L88 above").
+4. **Keep a silent ledger.** Track goals, decisions, files touched, and what is verified versus
+   not. Do not print it every turn; it makes the handoff nearly free.
+5. **Checkpoints.** When a deliverable or phase ends, the topic changes, or the chat has piled
+   up large outputs, offer a handoff in one line (`references/sessions.md`).
+6. **Repositories.** On the first repo task, check `bto.py status` and work from `pack`.
+7. **Never save on correctness.** Verification, warnings and safety notes stay in full.
+
+If the conversation was compacted or summarized, the mode is still on: keep applying it.
+<!-- session-mode:end -->
 
 ## Context ladder
 
