@@ -42,6 +42,91 @@ Claude app: upload the `.skill` file from the
 MCP setup for Claude Desktop, Cursor, VS Code, Codex and Gemini CLI, manual install and agents
 without skills: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
+## Claude Desktop, step by step
+
+There are two routes, and they work well together:
+
+| | A. Skill | B. MCP server |
+|---|---|---|
+| What it gives you | The working method + scripts, used by Claude when it fits | Tools that index and search **folders on your own computer** |
+| Where it runs | Claude's workspace | Your computer |
+| Needs | Nothing to install | Python 3.9+ and [uv](https://docs.astral.sh/uv/) (or pip) |
+
+### A. Add the skill (2 minutes)
+
+1. Check that code execution is on: **Settings → Capabilities → "Code execution and file
+   creation"** (called "Create and edit files" in the newer settings layout). Skills need it.
+   On Team or Enterprise plans an owner must allow plugins and skills for the organization.
+2. Download `bitfryx-token-optimizer.skill` from the
+   [latest release](https://github.com/apinett/bitfryx-token-optimizer/releases/latest).
+3. Open **Plugins** in the sidebar (older layouts: **Customize → Skills**), choose **Add →
+   Upload plugin** and select the file. It is a ZIP; if the dialog does not accept the
+   `.skill` extension, rename it to `.zip` and upload again.
+4. Make sure the skill is switched on in your list.
+5. Try it in a new chat: *"I'm going to paste a 3,000-line log, help me find the error without
+   wasting tokens"*. Claude should use the skill on its own; you can also pick it by typing `/`.
+
+The skill syncs to your account, so it also works on the web, on mobile and in Claude Code
+when you sign in with the same account.
+
+### B. Connect the MCP server to a local project (optional)
+
+Use this when the project lives on your computer and you want Claude Desktop to index it
+there, without uploading files.
+
+1. **Install uv** (once), following [its install guide](https://docs.astral.sh/uv/getting-started/installation/),
+   then find its full path: `where uvx` (Windows) or `which uvx` (macOS/Linux).
+   Claude Desktop does not always see your `PATH`, so use the full path in step 3.
+2. **Open the config file**: in Claude Desktop open the app's **Settings** (on Windows from the
+   menu or the system tray icon; on macOS from the **Claude** menu in the top bar), go to
+   **Developer** and click **Edit Config**. It opens `claude_desktop_config.json`:
+   - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+   - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+3. **Add the server** inside `mcpServers` (keep any servers you already have). Windows example;
+   in JSON every `\` is written `\\`:
+
+   ```json
+   {
+     "mcpServers": {
+       "bitfryx-bto": {
+         "command": "C:\\Users\\YOUR_USER\\.local\\bin\\uvx.exe",
+         "args": [
+           "--from", "bitfryx-token-optimizer[mcp]",
+           "bitfryx-mcp",
+           "--root", "C:\\path\\to\\your\\project",
+           "--scan"
+         ]
+       }
+     }
+   }
+   ```
+
+   On macOS use the path from `which uvx` (e.g. `/Users/you/.local/bin/uvx`) and a normal
+   project path. For a second project, add another entry with a different name
+   (`"bitfryx-bto-other"`) and its own `--root`.
+4. **Save and restart Claude Desktop completely** (quit it from the tray/menu, not just the
+   window). The first start takes a little longer while uv downloads the package.
+5. **Check it**: in a new chat, open **+ → Connectors** (or the tools icon) and look for
+   `bitfryx-bto` with its six tools (`project_status`, `project_outline`,
+   `search_project_files`, `build_task_context`, `get_project_memory`,
+   `save_project_memory`). Then ask: *"Use bitfryx-bto to give me the project map"*.
+
+**Without uv** (for example on a machine where you cannot install programs):
+`pip install --user "bitfryx-token-optimizer[mcp]"`, find the command with
+`where bitfryx-mcp` (Windows) or `which bitfryx-mcp`, and use that full path as `"command"`
+with only `["--root", "C:\\path\\to\\your\\project", "--scan"]` as `"args"`.
+
+**If it does not show up**
+
+- Validate the JSON (a missing comma or a single `\` breaks the whole file).
+- Make sure `command` and `--root` are full paths that exist.
+- Read the logs: `%APPDATA%\Claude\logs` (Windows) or `~/Library/Logs/Claude` (macOS);
+  `mcp-server-bitfryx-bto.log` shows the server's own errors.
+- Run the same command in a terminal: if it prints an error there, that is the problem;
+  if it waits silently, the server works (stop it with Ctrl+C).
+
+The index is stored in `<project>/.bitfryx/` and added to that project's `.gitignore`.
+
 ## Use the scripts directly
 
 Python 3.9+, standard library only. Nothing to install.
@@ -84,5 +169,38 @@ extractos con número de línea en vez de archivos enteros, workflows de n8n com
 recortados y handoffs para seguir en un chat nuevo. Instalación: `npx skills add
 apinett/bitfryx-token-optimizer`, el plugin de Claude Code de arriba, o el archivo `.skill` de
 la última release para la app de Claude. El skill entiende pedidos en español.
+
+### Claude Desktop paso a paso
+
+**A. Skill (sin instalar nada)**
+
+1. En **Configuración → Capacidades**, activá "Ejecución de código y creación de archivos"
+   (en el diseño nuevo: "Crear y editar archivos").
+2. Descargá `bitfryx-token-optimizer.skill` de la
+   [última release](https://github.com/apinett/bitfryx-token-optimizer/releases/latest).
+3. Andá a **Plugins** en la barra lateral (en versiones anteriores: **Personalizar → Skills**),
+   **Agregar → Subir plugin** y elegí el archivo. Si no acepta la extensión `.skill`,
+   renombralo a `.zip` (es un ZIP) y subilo de nuevo.
+4. Verificá que quede activado y probalo en un chat nuevo, por ejemplo: *"te voy a pegar un log
+   largo, ayudame a encontrar el error sin gastar tokens"*.
+
+**B. Servidor MCP para proyectos de tu PC (opcional)**
+
+1. Instalá [uv](https://docs.astral.sh/uv/getting-started/installation/) y buscá su ruta
+   completa con `where uvx`.
+2. En Claude Desktop abrí la **Configuración** de la app (menú o ícono de la bandeja del
+   sistema) → **Developer** → **Edit Config**. Se abre
+   `%APPDATA%\Claude\claude_desktop_config.json`.
+3. Agregá dentro de `mcpServers` el bloque `bitfryx-bto` del ejemplo de arriba, con tu ruta de
+   `uvx.exe` y la carpeta de tu proyecto en `--root` (en JSON, cada `\` va doble: `\\`).
+4. Guardá y **cerrá Claude Desktop por completo** (desde la bandeja, no solo la ventana) y
+   volvé a abrirlo.
+5. En un chat nuevo, en **+ → Conectores**, tiene que aparecer `bitfryx-bto` con 6
+   herramientas. Probá: *"usá bitfryx-bto y dame el mapa del proyecto"*.
+
+Sin uv: `pip install --user "bitfryx-token-optimizer[mcp]"`, buscá la ruta con
+`where bitfryx-mcp` y usala como `"command"`, con `["--root", "C:\\ruta\\proyecto", "--scan"]`
+como `"args"`. Si no aparece: revisá que el JSON sea válido, que las rutas existan y mirá
+`%APPDATA%\Claude\logs\mcp-server-bitfryx-bto.log`.
 
 Made by **BIFRYX** · [MIT](LICENSE) license.
