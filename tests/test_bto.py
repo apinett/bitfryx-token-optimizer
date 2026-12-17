@@ -1,0 +1,267 @@
+"""Tests for the BITFRYX Token Optimizer scripts. Standard library only:
+
+    python -m unittest discover -s tests -v
+
+Fake secrets are assembled at runtime so that no real-looking token is stored in the repo.
+"""
+import io
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "skills" / "bitfryx-token-optimizer" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import bto  # noqa: E402
+import log_trim  # noqa: E402
+import n8n_slim  # noqa: E402
+
+FAKE_META = "EAA" + "Gm0PX4ZCpsBA" + "x" * 40
+FAKE_ANTHROPIC = "sk-" + "ant-" + "api03-" + "A" * 30
+FAKE_JWT = "eyJ" + "hbGciOiJIUzI1NiJ9" + "." + "eyJzdWIiOiIxMjM0NTY3ODkwIn0" + "." + "abcdefghijklmnop"
+
+
+def write(path: Path, data, binary=False):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if binary:
+        path.write_bytes(data)
+    else:
+        path.write_text(data, encoding="utf-8")
+
+
+class RepoTestCase(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        r = self.dir
+        write(r / "erp_driver.py",
+              'POINT_OF_SALE_WHOLESALE = "0005"\n\nclass ErpDriver:\n'
+              '    def load(self, doc):\n'
+              '        # The ERP defaults to 0001; wholesale invoices must use 0005\n'
+              '        if doc.kind == "WHOLESALE":\n'
+              '            self.set_point_of_sale(POINT_OF_SALE_WHOLESALE)\n'
+              '    def set_point_of_sale(self, value):\n        pass\n')
+        write(r / "parsers" / "invoice.py", 'def parse_invoice(text):\n    """Invoice parser: códigos de aduana."""\n    return {}\n')
+        write(r / "config.py", f'WHATSAPP_TOKEN = "{FAKE_META}"\nTIMEOUT = 30\n')
+        write(r / "credentials_store.py", "import keyring\ndef get():\n    return keyring.get_password('erp', 'user')\n")
+        write(r / ".env", "API_KEY=supersecret123456\n")
+        write(r / "logo.dat", b"x\x00\x01binary", binary=True)
+        write(r / "weird.txt", b"x\x00y", binary=True)
+        write(r / "node_modules" / "x" / "index.js", "module.exports = 1")
+        write(r / "logs" / "old.txt", "old log")
+        write(r / ".gitignore", "logs/\n")
+        write(r / "notes_cp1252.txt", "Vencimiento de c\xf3digos".encode("cp1252"), binary=True)
+        write(r / "package-lock.json", '{"lockfileVersion": 3}')
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def indexed(self):
+        con = sqlite3.connect(self.dir / ".bitfryx" / "index.sqlite3")
+        try:
+            return {p: c for p, c in con.execute("SELECT path, content FROM files")}
+        finally:
+            con.close()
+
+
+class ScanTests(RepoTestCase):
+    def test_scan_skips_noise_and_secrets(self):
+        stats = bto.scan(self.dir)
+        files = self.indexed()
+        self.assertEqual(set(files), {"erp_driver.py", "parsers/invoice.py", "config.py",
+                                      "credentials_store.py", "notes_cp1252.txt"})
+        self.assertEqual(stats["skipped"]["binary"], 1)
+        self.assertGreaterEqual(stats["skipped"]["secret"], 1)
+        self.assertGreaterEqual(stats["skipped"]["noise"], 1)
+
+    def test_secret_redacted_in_index(self):
+        bto.scan(self.dir)
+        content = self.indexed()["config.py"]
+        self.assertNotIn(FAKE_META, content)
+        self.assertIn("[REDACTADO]", content)
+
+    def test_cp1252_decoded(self):
+        bto.scan(self.dir)
+        self.assertIn("códigos", self.indexed()["notes_cp1252.txt"])
+
+    def test_incremental_scan(self):
+        bto.scan(self.dir)
+        (self.dir / "parsers" / "invoice.py").unlink()
+        stats = bto.scan(self.dir)
+        self.assertEqual(stats["removed"], 1)
+        self.assertEqual(stats["indexed"], 0)
+        self.assertGreater(stats["unchanged"], 0)
+
+
+class SearchAndPackTests(RepoTestCase):
+    def setUp(self):
+        super().setUp()
+        bto.scan(self.dir)
+        self.con = bto.connect(self.dir)
+
+    def tearDown(self):
+        self.con.close()
+        super().tearDown()
+
+    def test_search_finds_driver_with_line_numbers(self):
+        hits = bto.search(self.con, "point of sale wholesale", 3)
+        self.assertEqual(hits[0]["path"], "erp_driver.py")
+        self.assertIn("L1:", hits[0]["excerpt"])
+
+    def test_search_ignores_accents(self):
+        paths = [h["path"] for h in bto.search(self.con, "codigos", 5)]
+        self.assertIn("parsers/invoice.py", paths)
+
+    def test_python_fallback_without_fts(self):
+        old = bto.FTS
+        bto.FTS = False
+        try:
+            paths = [h["path"] for h in bto.search(self.con, "parse invoice", 3)]
+        finally:
+            bto.FTS = old
+        self.assertEqual(paths[0], "parsers/invoice.py")
+
+    def test_pack_includes_rules_and_sources(self):
+        bto.remember(self.con, "rule", "Wholesale invoices use point of sale 0005")
+        bto.remember(self.con, "note", "Unrelated note about colors")
+        r = bto.pack(self.con, "fix point of sale for wholesale")
+        self.assertIn("erp_driver.py", r["sources"])
+        self.assertIn("Wholesale invoices use point of sale 0005", r["context"])
+        self.assertLess(r["characters"], 9000)
+
+    def test_memory_dedupe_and_redaction(self):
+        a, new_a = bto.remember(self.con, "decision", "Use FTS5")
+        b, new_b = bto.remember(self.con, "decision", "use   fts5")
+        self.assertTrue(new_a)
+        self.assertFalse(new_b)
+        self.assertEqual(a, b)
+        bto.remember(self.con, "note", f"key {FAKE_ANTHROPIC}")
+        joined = " ".join(m["content"] for m in bto.memories(self.con))
+        self.assertNotIn(FAKE_ANTHROPIC, joined)
+
+    def test_handoff_keeps_last_five(self):
+        for i in range(7):
+            bto.save_handoff(self.con, f"handoff number {i}")
+        self.assertEqual(bto.latest_handoff(self.con)["content"], "handoff number 6")
+        n = self.con.execute("SELECT COUNT(*) FROM memories WHERE category='handoff'").fetchone()[0]
+        self.assertEqual(n, 5)
+
+    def test_outline_lists_symbols(self):
+        text = bto.outline(self.con)
+        self.assertIn("class ErpDriver(load, set_point_of_sale)", text)
+        self.assertEqual(text.count("\n./"), 1)
+
+
+def workflow():
+    code = "\n".join(f"const x{i} = items.length;" for i in range(30))
+    return {
+        "name": "Units without signal", "active": True,
+        "nodes": [
+            {"id": "a", "name": "Every day 8 AM", "type": "n8n-nodes-base.scheduleTrigger", "position": [0, 0],
+             "parameters": {"rule": {"interval": [{"triggerAtHour": 8}]}}},
+            {"id": "b", "name": "Read sheet", "type": "n8n-nodes-base.googleSheets", "position": [1, 0],
+             "parameters": {"documentId": {"__rl": True, "value": "1AbC", "mode": "list", "cachedResultName": "Loads 2026"}},
+             "credentials": {"googleSheetsOAuth2Api": {"id": "X1", "name": "Google main"}}},
+            {"id": "c", "name": "Call API", "type": "n8n-nodes-base.httpRequest", "position": [2, 0],
+             "parameters": {"url": "https://api.example.com", "headerParameters": {"parameters": [
+                 {"name": "Authorization", "value": "Bearer " + FAKE_JWT}]}, "options": {"timeout": 10000}}},
+            {"id": "d", "name": "Filter", "type": "n8n-nodes-base.code", "position": [3, 0], "parameters": {"jsCode": code}},
+            {"id": "e", "name": "Any?", "type": "n8n-nodes-base.if", "position": [4, 0], "parameters": {}},
+            {"id": "f", "name": "Send", "type": "n8n-nodes-base.whatsApp", "position": [5, 0], "parameters": {}},
+            {"id": "g", "name": "Skip", "type": "n8n-nodes-base.noOp", "position": [5, 1], "parameters": {}},
+        ],
+        "connections": {
+            "Every day 8 AM": {"main": [[{"node": "Read sheet"}]]},
+            "Read sheet": {"main": [[{"node": "Call API"}]]},
+            "Call API": {"main": [[{"node": "Filter"}]]},
+            "Filter": {"main": [[{"node": "Any?"}]]},
+            "Any?": {"main": [[{"node": "Send"}], [{"node": "Skip"}]]},
+        },
+        "pinData": {"Read sheet": [{"json": {"PLATE": f"AB{i:03d}CD"}} for i in range(200)]},
+        "meta": {"instanceId": "x" * 64},
+    }
+
+
+class N8nTests(unittest.TestCase):
+    def run_cli(self, *args):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            f = tmp / "wf.json"
+            f.write_text(json.dumps(workflow()), encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                n8n_slim.main([str(f), *args])
+            return buf.getvalue()
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_outline(self):
+        out = self.run_cli()
+        self.assertIn("Any?[true] → Send", out)
+        self.assertIn("Any?[false] → Skip", out)
+        self.assertIn("Loads 2026 (1AbC)", out)
+        self.assertIn("cred: Google main", out)
+        self.assertNotIn("AB150CD", out)          # pinData dropped
+        self.assertNotIn(FAKE_JWT, out)           # secret redacted
+        self.assertLess(len(out), len(json.dumps(workflow())) / 5)
+
+    def test_single_node(self):
+        out = self.run_cli("--node", "call api")
+        self.assertIn('"timeout": 10000', out)
+        self.assertIn("in: ['Read sheet → Call API']", out)
+        self.assertNotIn(FAKE_JWT, out)
+
+
+class LogTrimTests(unittest.TestCase):
+    def test_keeps_traceback_and_collapses_repeats(self):
+        lines = [f"2026-12-16 09:00:{i % 60:02d},{i:03d} DEBUG waiting for response (try {i % 5})" for i in range(1500)]
+        lines[700:700] = [
+            "Traceback (most recent call last):",
+            '  File "driver.py", line 88, in load',
+            "    page.fill('#field', value)",
+            "TimeoutError: Timeout 30000ms exceeded.",
+        ]
+        out, stats = log_trim.trim("\n".join(lines), tail=10, context=2)
+        self.assertIn("TimeoutError: Timeout 30000ms exceeded.", out)
+        self.assertIn('File "driver.py", line 88', out)
+        self.assertIn("lines omitted", out)
+        self.assertRegex(out, r"\(×\d+\)")
+        self.assertLess(stats["lines_out"], 40)
+
+
+class CliAndManifestTests(unittest.TestCase):
+    def test_doctor_and_tokens(self):
+        r = subprocess.run([sys.executable, str(SCRIPTS / "bto.py"), "doctor"], capture_output=True, text=True,
+                           encoding="utf-8", check=True)
+        self.assertIn('"bto"', r.stdout)
+        r = subprocess.run([sys.executable, str(SCRIPTS / "bto.py"), "--json", "tokens", str(ROOT / "README.md")],
+                           capture_output=True, text=True, encoding="utf-8", check=True)
+        self.assertGreater(json.loads(r.stdout)["total_est_tokens"], 100)
+
+    def test_manifests_are_consistent(self):
+        plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual(market["plugins"][0]["name"], plugin["name"])
+        self.assertEqual(plugin["version"], bto.VERSION)
+        skill = (ROOT / "skills" / plugin["name"] / "SKILL.md").read_text(encoding="utf-8")
+        self.assertTrue(skill.startswith("---\nname: " + plugin["name"] + "\n"))
+        desc = next(ln for ln in skill.splitlines() if ln.startswith("description: "))
+        self.assertLessEqual(len(desc) - len("description: "), 1024)
+
+    @unittest.skipUnless(os.environ.get("BTO_TEST_MCP"), "set BTO_TEST_MCP=1 with the mcp package installed")
+    def test_mcp_server_loads(self):
+        import asyncio
+        import bto_mcp
+        names = [t.name for t in asyncio.run(bto_mcp.mcp.list_tools())]
+        self.assertIn("build_task_context", names)
+
+
+if __name__ == "__main__":
+    unittest.main()

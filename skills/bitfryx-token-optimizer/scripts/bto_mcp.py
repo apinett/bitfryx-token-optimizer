@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Servidor MCP opcional de BTO para Claude Desktop / Claude Code.
+"""Optional BTO MCP server for any MCP client (Claude Desktop/Code, Cursor, VS Code, Codex, Gemini CLI...).
 
-Requiere el paquete `mcp` (pip install --user mcp). Si no se puede instalar nada,
-no hace falta: Claude puede correr bto.py directamente.
+Requires the `mcp` package (pip install --user mcp). If you cannot install anything,
+you do not need it: the agent can run bto.py directly.
 
-    python bto_mcp.py --root "C:\\proyectos\\mi-app"
+    python bto_mcp.py --root "C:\\projects\\my-app"
 
-Configuración en Claude Desktop (claude_desktop_config.json):
-    "bitfryx-bto": {"command": "python", "args": ["C:\\ruta\\scripts\\bto_mcp.py", "--root", "C:\\ruta\\proyecto"]}
+Claude Desktop config (claude_desktop_config.json); other clients: see docs/INSTALL.md:
+    "bitfryx-bto": {"command": "python", "args": ["C:\\path\\scripts\\bto_mcp.py", "--root", "C:\\path\\project"]}
 
-Herramientas de solo lectura sobre el proyecto, más una que escribe ÚNICAMENTE en la
-memoria local (.bitfryx/index.sqlite3). No ejecuta comandos, no escribe archivos del
-proyecto y no sale a la red.
+Read-only tools over the project, plus one that writes ONLY to the local memory
+(.bitfryx/index.sqlite3). It runs no commands, writes no project files and makes no
+network calls.
 """
 from __future__ import annotations
 
@@ -22,13 +22,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bto  # noqa: E402
 
-try:  # SDK mcp 2.x renombró FastMCP -> MCPServer; se soportan las dos versiones
+try:  # mcp SDK 2.x renamed FastMCP -> MCPServer; both are supported
     from mcp.server.mcpserver import MCPServer as _Server
 except ImportError:
     try:
         from mcp.server.fastmcp import FastMCP as _Server
     except ImportError:
-        sys.exit("Falta el paquete 'mcp' (pip install --user mcp). Alternativa: usar bto.py por línea de comandos.")
+        sys.exit("Missing the 'mcp' package (pip install --user mcp). Alternative: use bto.py from the command line.")
 
 mcp = _Server("bitfryx-bto")
 ROOT = Path.cwd()
@@ -40,7 +40,7 @@ def _con():
 
 @mcp.tool()
 def project_status() -> dict:
-    """Estado del índice: archivos, tokens estimados si se pegara todo, último scan, memorias."""
+    """Index status: files, estimated tokens if pasted whole, last scan, memories."""
     con = _con()
     try:
         return bto.status(con, ROOT)
@@ -50,7 +50,7 @@ def project_status() -> dict:
 
 @mcp.tool()
 def project_outline(path: str = "", max_chars: int = 6000) -> str:
-    """Mapa compacto del proyecto (archivos + funciones/clases). Usar ANTES de leer archivos."""
+    """Compact project map (files + functions/classes). Use BEFORE reading files."""
     con = _con()
     try:
         return bto.outline(con, path, min(max(max_chars, 1000), 15000))
@@ -60,7 +60,7 @@ def project_outline(path: str = "", max_chars: int = 6000) -> str:
 
 @mcp.tool()
 def search_project_files(query: str, limit: int = 6) -> list[dict]:
-    """Busca en el índice y devuelve extractos con número de línea (L123: ...)."""
+    """Search the index and return line-numbered excerpts (L123: ...)."""
     con = _con()
     try:
         return bto.search(con, query, min(max(limit, 1), 10))
@@ -70,7 +70,7 @@ def search_project_files(query: str, limit: int = 6) -> list[dict]:
 
 @mcp.tool()
 def build_task_context(task: str, max_chars: int = 9000) -> dict:
-    """Paquete de contexto para una tarea: último handoff + memoria + archivos y extractos relevantes."""
+    """Context pack for a task: latest handoff + memory + relevant files and excerpts."""
     con = _con()
     try:
         return bto.pack(con, task, min(max(max_chars, 1500), 16000))
@@ -80,7 +80,7 @@ def build_task_context(task: str, max_chars: int = 9000) -> dict:
 
 @mcp.tool()
 def get_project_memory(query: str = "", limit: int = 8) -> list[dict]:
-    """Decisiones, reglas y restricciones guardadas del proyecto."""
+    """Saved project rules, constraints and decisions."""
     con = _con()
     try:
         return bto.memories(con, query, min(max(limit, 1), 20))
@@ -90,14 +90,14 @@ def get_project_memory(query: str = "", limit: int = 8) -> list[dict]:
 
 @mcp.tool()
 def save_project_memory(category: str, content: str) -> dict:
-    """Guarda una decisión/regla durable (categorías: decision, regla, restriccion, handoff, nota).
-    Solo escribe en la memoria local; los secretos se redactan. No guardar datos personales."""
+    """Save a durable rule/decision (categories: rule, constraint, decision, note, handoff).
+    Writes only to the local memory; secrets are redacted. Do not store personal data."""
     con = _con()
     try:
         if category.strip().lower() == "handoff":
             return {"id": bto.save_handoff(con, content), "handoff": True}
         mid, new = bto.remember(con, category, content)
-        return {"id": mid, "nuevo": new}
+        return {"id": mid, "new": new}
     finally:
         con.close()
 
@@ -106,11 +106,11 @@ def main():
     global ROOT
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
-    ap.add_argument("--scan", action="store_true", help="re-escanear al iniciar")
+    ap.add_argument("--scan", action="store_true", help="re-scan on startup")
     a = ap.parse_args()
     ROOT = Path(a.root).resolve()
     if not ROOT.is_dir():
-        sys.exit(f"No existe la carpeta: {ROOT}")
+        sys.exit(f"Folder not found: {ROOT}")
     if a.scan:
         bto.scan(ROOT)
     mcp.run()

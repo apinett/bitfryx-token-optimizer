@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""BITFRYX Token Optimizer (BTO) v0.2 — un solo archivo, solo biblioteca estándar.
+"""BITFRYX Token Optimizer (BTO) — single file, Python standard library only.
 
-Índice local de un proyecto (SQLite + FTS5) para darle a Claude solo el contexto
-que necesita: mapa del proyecto, extractos con número de línea, memoria de
-decisiones y handoffs entre chats. Las cifras de tokens son ESTIMACIONES
-(caracteres/4), no un conteo del tokenizador de Anthropic.
+Local project index (SQLite + FTS5) that gives an AI agent only the context it
+needs: project map, line-numbered excerpts, a memory of rules/decisions and
+handoffs between chats. Token figures are ESTIMATES (characters/4), not a count
+from any provider's tokenizer.
 
-Uso rápido:
-    python bto.py -C RUTA init
-    python bto.py -C RUTA scan
-    python bto.py -C RUTA outline
-    python bto.py -C RUTA pack "corregir parser de facturas"
-    python bto.py -C RUTA search "punto de venta 0005"
-    python bto.py -C RUTA remember regla "Facturas mayoristas: punto de venta 0005"
-    python bto.py -C RUTA handoff save HANDOFF.md
-    python bto.py tokens archivo.json
+Quick start:
+    python bto.py -C PATH init
+    python bto.py -C PATH scan
+    python bto.py -C PATH outline
+    python bto.py -C PATH pack "fix the invoice parser"
+    python bto.py -C PATH search "point of sale 0005"
+    python bto.py -C PATH remember rule "Wholesale invoices use point of sale 0005"
+    python bto.py -C PATH handoff save HANDOFF.md
+    python bto.py tokens file.json
     python bto.py doctor
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 STATE = ".bitfryx"
 DB_NAME = "index.sqlite3"
 MAX_BYTES = 500_000
@@ -47,13 +47,13 @@ SKIP_DIRS = {
 }
 ALLOWED_DOTDIRS = {".github"}
 
-# Siempre fuera del índice, por nombre.
+# Never indexed, by file name.
 HARD_SECRET_GLOBS = [
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
     "id_rsa*", "id_ed25519*", "*.kdbx", "credentials.json", "token.json",
     "*service*account*.json", "client_secret*.json", ".npmrc", ".pypirc", ".netrc",
 ]
-# Fuera del índice por nombre solo si NO son código (en código manda la redacción por contenido).
+# Skipped by name only when NOT code (in code files, content-based redaction applies).
 SOFT_SECRET_GLOBS = ["*secret*", "*credential*", "*credencial*", "*password*", "*contrasena*", "*contraseña*"]
 NOISE_GLOBS = [
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock",
@@ -102,10 +102,10 @@ the of and or to in on for with by is are be this that it as at from an not do f
 """.split())
 
 
-# ---------------------------------------------------------------- utilidades
+# ---------------------------------------------------------------- helpers
 
 def fold(text: str) -> str:
-    """Minúsculas y sin tildes: 'Códigos' -> 'codigos'."""
+    """Lowercase without accents: 'Códigos' -> 'codigos'."""
     text = unicodedata.normalize("NFKD", text.lower())
     return "".join(c for c in text if not unicodedata.combining(c))
 
@@ -125,7 +125,7 @@ def query_terms(query: str) -> list[str]:
 
 
 def stem(t: str) -> str:
-    """Raíz muy simple para español/inglés: 'vencimientos' -> 'vencimient'."""
+    """Very simple stem for Spanish/English: 'invoices' -> 'invoic'."""
     if len(t) >= 7:
         return t[:-2]
     if len(t) >= 5:
@@ -134,7 +134,7 @@ def stem(t: str) -> str:
 
 
 def estimate_tokens(text: str) -> int:
-    # Heurística: caracteres/4. NO es un conteo del tokenizador de Anthropic.
+    # Heuristic: characters/4. NOT a provider tokenizer count.
     return max(1, math.ceil(len(text) / 4)) if text else 0
 
 
@@ -160,7 +160,7 @@ def kb(n: int) -> str:
     return f"{n / 1024:.0f} KB" if n >= 1024 else f"{n} B"
 
 
-# ---------------------------------------------------------------- base de datos
+# ---------------------------------------------------------------- database
 
 def has_fts5() -> bool:
     try:
@@ -209,7 +209,7 @@ def get_meta(con, key, default=None):
     return row[0] if row else default
 
 
-# ---------------------------------------------------------------- escaneo
+# ---------------------------------------------------------------- scan
 
 def load_ignores(root: Path) -> list[str]:
     pats = []
@@ -246,17 +246,17 @@ def file_reason(path: Path, rel: str, pats: list[str]) -> str | None:
     name = path.name.lower()
     ext = path.suffix.lower()
     if name in TEXT_NAMES:
-        return "ignorado" if ignored(rel, False, pats) else None
+        return "ignored" if ignored(rel, False, pats) else None
     if any(fnmatch.fnmatch(name, g.lower()) for g in HARD_SECRET_GLOBS):
-        return "secreto"
+        return "secret"
     if ext not in CODE_EXT and any(fnmatch.fnmatch(name, g) for g in SOFT_SECRET_GLOBS):
-        return "secreto"
+        return "secret"
     if any(fnmatch.fnmatch(name, g.lower()) for g in NOISE_GLOBS):
-        return "ruido"
+        return "noise"
     if ext not in TEXT_EXT:
         return "extension"
     if ignored(rel, False, pats):
-        return "ignorado"
+        return "ignored"
     return None
 
 
@@ -293,8 +293,8 @@ def scan(root: Path) -> dict:
     con = connect(root)
     pats = load_ignores(root)
     known = {r["path"]: (r["size"], r["mtime"]) for r in con.execute("SELECT path,size,mtime FROM files")}
-    stats = {"indexados": 0, "sin_cambios": 0, "eliminados": 0, "con_secretos_redactados": 0,
-             "omitidos": {"secreto": 0, "ruido": 0, "extension": 0, "ignorado": 0, "binario": 0, "grande": 0, "encoding": 0}}
+    stats = {"indexed": 0, "unchanged": 0, "removed": 0, "files_with_redacted_secrets": 0,
+             "skipped": {"secret": 0, "noise": 0, "extension": 0, "ignored": 0, "binary": 0, "too_large": 0, "encoding": 0}}
     seen = set()
     for dirpath, dirnames, filenames in os.walk(root):
         base = Path(dirpath)
@@ -311,33 +311,33 @@ def scan(root: Path) -> dict:
             rel = fname if rel_dir == "." else f"{rel_dir}/{fname}"
             reason = file_reason(p, rel, pats)
             if reason:
-                stats["omitidos"][reason] += 1
+                stats["skipped"][reason] += 1
                 continue
             try:
                 if p.is_symlink() and root not in p.resolve().parents:
-                    stats["omitidos"]["ignorado"] += 1
+                    stats["skipped"]["ignored"] += 1
                     continue
                 st = p.stat()
             except OSError:
                 continue
             if st.st_size > MAX_BYTES:
-                stats["omitidos"]["grande"] += 1
+                stats["skipped"]["too_large"] += 1
                 continue
             if rel in known and known[rel] == (st.st_size, st.st_mtime):
                 seen.add(rel)
-                stats["sin_cambios"] += 1
+                stats["unchanged"] += 1
                 continue
             raw = p.read_bytes()
             if b"\x00" in raw[:8192]:
-                stats["omitidos"]["binario"] += 1
+                stats["skipped"]["binary"] += 1
                 continue
             text = decode(raw)
             if text is None:
-                stats["omitidos"]["encoding"] += 1
+                stats["skipped"]["encoding"] += 1
                 continue
             text, n_red = redact(text)
             if n_red:
-                stats["con_secretos_redactados"] += 1
+                stats["files_with_redacted_secrets"] += 1
             syms = symbols_of(rel, text)
             con.execute(
                 "INSERT INTO files VALUES(?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET hash=excluded.hash,"
@@ -350,13 +350,13 @@ def scan(root: Path) -> dict:
                 con.execute("DELETE FROM fts WHERE path=?", (rel,))
                 con.execute("INSERT INTO fts(path, content) VALUES(?,?)", (rel, rel.replace("/", " ") + "\n" + text))
             seen.add(rel)
-            stats["indexados"] += 1
+            stats["indexed"] += 1
     gone = [p for p in known if p not in seen]
     for p in gone:
         con.execute("DELETE FROM files WHERE path=?", (p,))
         if FTS:
             con.execute("DELETE FROM fts WHERE path=?", (p,))
-    stats["eliminados"] = len(gone)
+    stats["removed"] = len(gone)
     set_meta(con, "last_scan", datetime.now().isoformat(timespec="seconds"))
     set_meta(con, "version", VERSION)
     con.commit()
@@ -364,11 +364,11 @@ def scan(root: Path) -> dict:
     return stats
 
 
-# ---------------------------------------------------------------- búsqueda
+# ---------------------------------------------------------------- search
 
 def excerpt(text: str, terms: list[str], max_chars=1500, radius=4, windows=3) -> str:
     lines = text.splitlines()
-    if len(lines) <= 40 and len(text) <= max_chars:  # archivo chico: entero, es más barato que adivinar
+    if len(lines) <= 40 and len(text) <= max_chars:  # small file: return it whole, cheaper than guessing
         return "\n".join(f"L{i+1}: {ln}" for i, ln in enumerate(lines))
     stems = [stem(t) for t in terms]
     folded = [fold(ln) for ln in lines]
@@ -395,7 +395,7 @@ def excerpt(text: str, terms: list[str], max_chars=1500, radius=4, windows=3) ->
         for i in range(start, b):
             ln = f"L{i+1}: {lines[i][:220]}"
             if used + len(ln) > max_chars:
-                return "\n".join(out + ["   … (recortado)"])
+                return "\n".join(out + ["   … (truncated)"])
             out.append(ln)
             used += len(ln) + 1
         last_end = b
@@ -417,7 +417,7 @@ def search(con, query: str, limit=8) -> list[dict]:
                 (match, limit * 4))]
         except sqlite3.OperationalError:
             rows = []
-    if not rows:  # sin FTS5, o la consulta FTS no devolvió nada: BM25 en Python
+    if not rows:  # no FTS5, or FTS returned nothing: pure-Python BM25
         docs = con.execute("SELECT path, content, symbols FROM files").fetchall()
         n = max(len(docs), 1)
         toks = {d["path"]: terms_of(d["path"] + " " + d["content"]) for d in docs}
@@ -450,7 +450,7 @@ def search(con, query: str, limit=8) -> list[dict]:
     return results
 
 
-# ---------------------------------------------------------------- memoria
+# ---------------------------------------------------------------- memory
 
 def norm_key(text: str) -> str:
     return hashlib.sha1(" ".join(terms_of(text)).encode()).hexdigest()
@@ -460,7 +460,7 @@ def remember(con, category: str, content: str) -> tuple[int | None, bool]:
     content, _ = redact(content.strip())
     if not content:
         return None, False
-    category = fold(category.strip())[:40] or "nota"
+    category = fold(category.strip())[:40] or "note"
     key = norm_key(category + " " + content)
     row = con.execute("SELECT id FROM memories WHERE norm=?", (key,)).fetchone()
     if row:
@@ -470,7 +470,7 @@ def remember(con, category: str, content: str) -> tuple[int | None, bool]:
     return cur.lastrowid, True
 
 
-ALWAYS_CATEGORIES = {"regla", "restriccion"}
+ALWAYS_CATEGORIES = {"rule", "constraint", "regla", "restriccion"}
 
 
 def memories(con, query="", limit=8, include_handoff=False) -> list[dict]:
@@ -504,13 +504,13 @@ def save_handoff(con, text: str, keep=5) -> int | None:
     return hid
 
 
-# ---------------------------------------------------------------- salidas
+# ---------------------------------------------------------------- outputs
 
 def outline(con, sub: str = "", max_chars=6000) -> str:
     rows = con.execute("SELECT path, size, symbols FROM files WHERE path LIKE ?", (sub.strip("/") + "%",)).fetchall()
     rows = sorted(rows, key=lambda r: (r["path"].rpartition("/")[0], r["path"]))
     total = sum(r["size"] for r in rows)
-    lines = [f"# Mapa del proyecto ({len(rows)} archivos, {kb(total)}, ~{total // 4:,} tokens est. si se pegara todo)"]
+    lines = [f"# Project map ({len(rows)} files, {kb(total)}, ~{total // 4:,} est. tokens if pasted whole)"]
     used, cur_dir = 0, None
     for r in rows:
         d, _, name = r["path"].rpartition("/")
@@ -523,7 +523,7 @@ def outline(con, sub: str = "", max_chars=6000) -> str:
             sym_txt = " — " + "; ".join(syms[:10]) + (f" (+{len(syms) - 10})" if len(syms) > 10 else "")
         ln = f"  {name} ({kb(r['size'])}){sym_txt}"
         if used + len(ln) > max_chars:
-            lines.append("  … recortado: usá --path CARPETA para ver una parte")
+            lines.append("  … truncated: use --path FOLDER to see one part")
             break
         lines.append(ln)
         used += len(ln)
@@ -531,20 +531,20 @@ def outline(con, sub: str = "", max_chars=6000) -> str:
 
 
 def pack(con, task: str, max_chars=9000, limit=10) -> dict:
-    parts = [f"# Tarea\n{task.strip()}"]
+    parts = [f"# Task\n{task.strip()}"]
     ho = latest_handoff(con)
     if ho:
-        parts.append(f"# Último handoff ({ho['created_at']} UTC)\n{ho['content'][:2500]}")
+        parts.append(f"# Latest handoff ({ho['created_at']} UTC)\n{ho['content'][:2500]}")
     mem = memories(con, task, 8)
     if mem:
-        parts.append("# Memoria del proyecto\n" + "\n".join(f"- [{m['category']}] {m['content']}" for m in mem))
+        parts.append("# Project memory\n" + "\n".join(f"- [{m['category']}] {m['content']}" for m in mem))
     hits = search(con, task, limit)
-    if hits:  # descarta coincidencias marginales cuando hay otras mucho mejores
+    if hits:  # drop marginal matches when much better ones exist
         best = max(h["coverage"] for h in hits)
         hits = [h for h in hits if h["coverage"] >= best * 0.5]
     if hits:
-        parts.append("# Archivos relevantes\n" + "\n".join(
-            (f"- {h['path']} (cubre {int(h['coverage'] * 100)}% de los términos)"
+        parts.append("# Relevant files\n" + "\n".join(
+            (f"- {h['path']} (covers {int(h['coverage'] * 100)}% of terms)"
              + (f" — {'; '.join(s.split('(')[0] for s in h['symbols'][:6])}" if h["symbols"] else ""))[:200]
             for h in hits))
     used = sum(len(p) + 2 for p in parts)
@@ -565,7 +565,7 @@ def pack(con, task: str, max_chars=9000, limit=10) -> dict:
         "context": context, "sources": sources, "memory_items": len(mem), "has_handoff": bool(ho),
         "characters": len(context), "estimated_tokens": estimate_tokens(context),
         "estimated_tokens_full_files": full // 4, "last_scan": get_meta(con, "last_scan"),
-        "estimate_note": "Estimación caracteres/4; no es un conteo exacto del proveedor.",
+        "estimate_note": "Estimate (characters/4), not an exact provider count.",
     }
 
 
@@ -574,9 +574,9 @@ def status(con, root: Path) -> dict:
         "SELECT COUNT(*), COALESCE(SUM(size),0), COALESCE(SUM(redactions>0),0) FROM files").fetchone()
     mem = con.execute("SELECT COUNT(*) FROM memories WHERE category!='handoff'").fetchone()[0]
     hos = con.execute("SELECT COUNT(*) FROM memories WHERE category='handoff'").fetchone()[0]
-    return {"root": str(root), "archivos": files, "bytes": size, "tokens_est_si_se_pega_todo": size // 4,
-            "archivos_con_secretos_redactados": red, "memorias": mem, "handoffs": hos,
-            "ultimo_scan": get_meta(con, "last_scan"), "fts5": FTS, "version": VERSION}
+    return {"root": str(root), "files": files, "bytes": size, "est_tokens_if_pasted_whole": size // 4,
+            "files_with_redacted_secrets": red, "memories": mem, "handoffs": hos,
+            "last_scan": get_meta(con, "last_scan"), "fts5": FTS, "version": VERSION}
 
 
 # ---------------------------------------------------------------- CLI
@@ -597,8 +597,8 @@ def main(argv=None):
     except Exception:
         pass
     ap = argparse.ArgumentParser(prog="bto", description="BITFRYX Token Optimizer")
-    ap.add_argument("-C", "--root", default=".", help="carpeta del proyecto (por defecto: la actual)")
-    ap.add_argument("--json", action="store_true", help="salida JSON")
+    ap.add_argument("-C", "--root", default=".", help="project folder (default: current directory)")
+    ap.add_argument("--json", action="store_true", help="JSON output")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("init", "scan", "status", "doctor"):
         sub.add_parser(name)
@@ -626,20 +626,20 @@ def main(argv=None):
             txt = sys.stdin.read() if pth == "-" else Path(pth).read_text(encoding="utf-8", errors="replace")
             n = estimate_tokens(txt)
             total += n
-            rows.append({"archivo": pth, "caracteres": len(txt), "tokens_est": n})
-        out({"archivos": rows, "total_tokens_est": total, "nota": "Estimación caracteres/4."},
-            "\n".join(f"{r['tokens_est']:>9,}  {r['archivo']}" for r in rows)
-            + f"\n{total:>9,}  TOTAL (estimado, caracteres/4)")
+            rows.append({"file": pth, "characters": len(txt), "est_tokens": n})
+        out({"files": rows, "total_est_tokens": total, "note": "Estimate: characters/4."},
+            "\n".join(f"{r['est_tokens']:>9,}  {r['file']}" for r in rows)
+            + f"\n{total:>9,}  TOTAL (estimate, characters/4)")
         return
     if not root.is_dir():
-        sys.exit(f"No existe la carpeta: {root}")
+        sys.exit(f"Folder not found: {root}")
     if a.cmd == "init":
         connect(root).close()
         gi = root / ".gitignore"
         old = gi.read_text(encoding="utf-8", errors="ignore") if gi.exists() else ""
         if f"{STATE}/" not in old:
             gi.write_text(old.rstrip() + ("\n" if old.strip() else "") + f"{STATE}/\n", encoding="utf-8")
-        out({"ok": True, "root": str(root)}, f"Listo: índice en {root / STATE} (agregado a .gitignore)")
+        out({"ok": True, "root": str(root)}, f"Done: index at {root / STATE} (added to .gitignore)")
         return
     if a.cmd == "scan":
         out(scan(root))
@@ -653,29 +653,29 @@ def main(argv=None):
             out({"outline": txt}, txt)
         elif a.cmd == "search":
             hits = search(con, a.query, a.limit)
-            out(hits, "\n\n".join(f"[{h['score']}] {h['path']}\n{h['excerpt']}" for h in hits) or "Sin resultados.")
+            out(hits, "\n\n".join(f"[{h['score']}] {h['path']}\n{h['excerpt']}" for h in hits) or "No results.")
         elif a.cmd == "pack":
             r = pack(con, a.task, a.max_chars)
-            foot = (f"\n\n<!-- BTO: ~{r['estimated_tokens']:,} tokens est. vs ~{r['estimated_tokens_full_files']:,} "
-                    f"si se pegaran completos los {len(r['sources'])} archivos citados; último scan {r['last_scan']} -->")
+            foot = (f"\n\n<!-- BTO: ~{r['estimated_tokens']:,} est. tokens vs ~{r['estimated_tokens_full_files']:,} "
+                    f"if the {len(r['sources'])} cited files were pasted whole; last scan {r['last_scan']} -->")
             out(r, r["context"] + foot)
         elif a.cmd == "remember":
             mid, new = remember(con, a.category, read_arg_or_file(a.content))
-            out({"id": mid, "nuevo": new}, f"Memoria #{mid} " + ("guardada" if new else "ya existía"))
+            out({"id": mid, "new": new}, f"Memory #{mid} " + ("saved" if new else "already existed"))
         elif a.cmd == "memory":
             rows = memories(con, a.query, a.limit)
-            out(rows, "\n".join(f"#{m['id']} [{m['category']}] {m['content']}" for m in rows) or "Sin memorias.")
+            out(rows, "\n".join(f"#{m['id']} [{m['category']}] {m['content']}" for m in rows) or "No memories.")
         elif a.cmd == "forget":
             n = con.execute("DELETE FROM memories WHERE id=?", (a.id,)).rowcount
             con.commit()
-            out({"borradas": n}, f"Borradas: {n}")
+            out({"deleted": n}, f"Deleted: {n}")
         elif a.cmd == "handoff":
             if a.action == "save":
                 hid = save_handoff(con, read_arg_or_file(a.source))
-                out({"id": hid}, f"Handoff #{hid} guardado (se conservan los últimos 5)")
+                out({"id": hid}, f"Handoff #{hid} saved (the last 5 are kept)")
             else:
                 ho = latest_handoff(con)
-                out(ho or {}, ho["content"] if ho else "No hay handoff guardado.")
+                out(ho or {}, ho["content"] if ho else "No saved handoff.")
     finally:
         con.close()
 

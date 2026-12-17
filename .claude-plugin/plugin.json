@@ -1,0 +1,14 @@
+{
+  "name": "bitfryx-token-optimizer",
+  "displayName": "BITFRYX Token Optimizer",
+  "version": "0.3.0",
+  "description": "Save tokens and context: local repo index with line-numbered context packs, compact n8n workflows, trimmed logs and session handoffs. Python stdlib only.",
+  "author": {
+    "name": "BIFRYX",
+    "url": "https://bifryx.com"
+  },
+  "homepage": "https://github.com/apinett/bitfryx-token-optimizer",
+  "repository": "https://github.com/apinett/bitfryx-token-optimizer",
+  "license": "MIT",
+  "keywords": ["tokens", "context", "token-optimization", "agent-skills", "n8n", "logs", "handoff"]
+}

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Recorta un log antes de dárselo a Claude (solo biblioteca estándar).
+"""Trim a log before handing it to an AI agent (standard library only).
 
-Conserva lo que sirve para diagnosticar y descarta el ruido:
-  - tracebacks de Python completos y líneas con ERROR / Exception / FAIL / Timeout / WARN,
-    con unas líneas de contexto alrededor;
-  - las últimas N líneas (lo más reciente);
-  - colapsa líneas repetidas (ignorando fecha/hora y números) en una sola con "(×N)".
+Keeps what helps diagnose and drops the noise:
+  - full Python tracebacks and lines with ERROR / Exception / FAIL / Timeout / WARN,
+    with a few lines of context;
+  - the last N lines (most recent);
+  - collapses repeated lines (ignoring timestamps and numbers) into one with "(×N)".
 
-    python log_trim.py rpa.log
-    python log_trim.py rpa.log --tail 80 --context 2
-    python log_trim.py rpa.log --grep "PED-10423"     # además, todo lo que mencione un pedido/id
-    type rpa.log | python log_trim.py -              # desde stdin (Windows)
+    python log_trim.py app.log
+    python log_trim.py app.log --tail 80 --context 2
+    python log_trim.py app.log --grep "ORD-10423"     # plus every line mentioning an order/id
+    type app.log | python log_trim.py -               # from stdin (Windows)
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def traceback_spans(lines: list[str]) -> list[tuple[int, int]]:
             j = i + 1
             while j < len(lines) and (lines[j].startswith((" ", "\t")) or not lines[j].strip()):
                 j += 1
-            spans.append((i, min(j + 1, len(lines))))  # incluye la línea final "XxxError: ..."
+            spans.append((i, min(j + 1, len(lines))))  # includes the final "XxxError: ..." line
             i = j + 1
         else:
             i += 1
@@ -73,7 +73,7 @@ def trim(text: str, tail=120, context=3, grep: str | None = None, max_lines=400)
             if rep:
                 out[-1] += f"  (×{rep + 1})"
                 rep = 0
-            out.append(f"… [{i - last - 1} líneas omitidas] …")
+            out.append(f"… [{i - last - 1} lines omitted] …")
             prev_key = None
         k = key(lines[i])
         if k and k == prev_key:
@@ -88,12 +88,12 @@ def trim(text: str, tail=120, context=3, grep: str | None = None, max_lines=400)
     if rep:
         out[-1] += f"  (×{rep + 1})"
     if 0 <= last < len(lines) - 1:
-        out.append(f"… [{len(lines) - 1 - last} líneas omitidas] …")
-    if len(out) > max_lines:  # tope duro: prioriza el final
+        out.append(f"… [{len(lines) - 1 - last} lines omitted] …")
+    if len(out) > max_lines:  # hard cap: keep the end
         cut = len(out) - max_lines
-        out = [f"… [{cut} líneas del recorte omitidas por tope --max-lines] …"] + out[cut:]
+        out = [f"… [{cut} trimmed lines omitted by --max-lines] …"] + out[cut:]
     signals = sum(1 for ln in lines if SIGNAL.search(ln))
-    return "\n".join(out), {"lineas_original": len(lines), "lineas_salida": len(out), "lineas_con_senal": signals}
+    return "\n".join(out), {"lines_in": len(lines), "lines_out": len(out), "signal_lines": signals}
 
 
 def main(argv=None):
@@ -102,10 +102,10 @@ def main(argv=None):
     except Exception:
         pass
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("file", help="archivo de log, o - para stdin")
-    ap.add_argument("--tail", type=int, default=120, help="últimas N líneas que siempre se conservan")
-    ap.add_argument("--context", type=int, default=3, help="líneas de contexto alrededor de cada error")
-    ap.add_argument("--grep", help="conservar también las líneas que contengan este texto (pedido, cliente, id)")
+    ap.add_argument("file", help="log file, or - for stdin")
+    ap.add_argument("--tail", type=int, default=120, help="last N lines always kept")
+    ap.add_argument("--context", type=int, default=3, help="context lines around each error")
+    ap.add_argument("--grep", help="also keep lines containing this text (order, customer, id)")
     ap.add_argument("--max-lines", type=int, default=400)
     a = ap.parse_args(argv)
     if a.file == "-":
@@ -118,11 +118,11 @@ def main(argv=None):
             raw = data.decode("cp1252", errors="replace")
     out, stats = trim(raw, a.tail, a.context, a.grep, a.max_lines)
     out, n_red = redact(out)
-    header = (f"# Log recortado: {stats['lineas_original']:,} → {stats['lineas_salida']:,} líneas; "
-              f"{stats['lineas_con_senal']} con señal de error/aviso")
+    header = (f"# Trimmed log: {stats['lines_in']:,} → {stats['lines_out']:,} lines; "
+              f"{stats['signal_lines']} with error/warning signal")
     print(header + "\n" + out)
-    print(f"[log_trim] ~{est(raw):,} → ~{est(out):,} tokens est."
-          + (f"; {n_red} secreto(s) redactado(s)" if n_red else ""), file=sys.stderr)
+    print(f"[log_trim] ~{est(raw):,} → ~{est(out):,} est. tokens"
+          + (f"; {n_red} secret(s) redacted" if n_red else ""), file=sys.stderr)
 
 
 if __name__ == "__main__":

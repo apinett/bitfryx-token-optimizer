@@ -1,0 +1,15 @@
+{
+  "name": "bifryx",
+  "description": "BIFRYX plugins and skills",
+  "owner": {
+    "name": "BIFRYX",
+    "url": "https://bifryx.com"
+  },
+  "plugins": [
+    {
+      "name": "bitfryx-token-optimizer",
+      "source": "./",
+      "description": "Save tokens and context: local repo index with line-numbered context packs, compact n8n workflows, trimmed logs and session handoffs."
+    }
+  ]
+}

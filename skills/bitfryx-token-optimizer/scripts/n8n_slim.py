@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Achica un workflow de n8n antes de dárselo a Claude (solo biblioteca estándar).
+"""Shrink an n8n workflow before handing it to an AI agent (standard library only).
 
-Un export de n8n trae posiciones, ids, webhookIds, pinData, credenciales y código
-completo de cada nodo: casi nada de eso hace falta para razonar sobre el flujo.
+An n8n export carries positions, ids, webhookIds, pinData, credentials and the full
+code of every node: almost none of that is needed to reason about the flow.
 
-    python n8n_slim.py workflow.json                 # esquema compacto (por defecto)
-    python n8n_slim.py workflow.json --node "Armar mensaje"   # detalle completo de un nodo
-    python n8n_slim.py workflow.json --json          # JSON limpio (para editar y reimportar a mano)
-    python n8n_slim.py workflow.json --code-lines 0  # sin código en el esquema
+    python n8n_slim.py workflow.json                         # compact outline (default)
+    python n8n_slim.py workflow.json --node "Build message"  # one node in full
+    python n8n_slim.py workflow.json --json                  # clean JSON
+    python n8n_slim.py workflow.json --code-lines 0          # outline without code
 
-Acepta un workflow, una lista de workflows o la respuesta de la API ({"data": [...]}).
-Los secretos que aparezcan en parámetros se reemplazan por [REDACTADO].
-El ahorro de tokens se informa por stderr y es una estimación (caracteres/4).
+Accepts one workflow, a list, or an API response ({"data": [...]}).
+Secrets found in parameters are replaced with [REDACTADO].
+Token savings are printed to stderr as an estimate (characters/4).
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from bto import redact  # misma redacción que el índice
-except Exception:  # pragma: no cover - si se copia el script suelto
+    from bto import redact  # same redaction as the index
+except Exception:  # pragma: no cover - script copied on its own
     def redact(text):
         return text, 0
 
@@ -54,8 +54,8 @@ def load_workflows(raw: str) -> list[dict]:
 
 
 def clean_params(value):
-    """Saca vacíos y valores por defecto típicos para que el esquema sea legible."""
-    if isinstance(value, dict) and value.get("__rl"):  # resource locator: nombre legible + id
+    """Drop empty values and common defaults so the outline stays readable."""
+    if isinstance(value, dict) and value.get("__rl"):  # resource locator: readable name + id
         name, val = value.get("cachedResultName"), value.get("value")
         return f"{name} ({val})" if name and name != val else val
     if isinstance(value, dict):
@@ -89,7 +89,7 @@ def flatten(d, prefix=""):
 
 def slim_node(node: dict) -> dict:
     n = {k: v for k, v in node.items() if k not in DROP_NODE_KEYS}
-    if "credentials" in n:  # solo el nombre de la credencial, nunca ids
+    if "credentials" in n:  # credential name only, never ids
         n["credentials"] = {k: (v.get("name") if isinstance(v, dict) else v) for k, v in n["credentials"].items()}
     n["type"] = short_type(n.get("type", "?"))
     n["parameters"] = clean_params(n.get("parameters", {}))
@@ -116,15 +116,15 @@ def edges(wf: dict) -> list[str]:
 
 def outline(wf: dict, code_lines=6, max_val=90) -> str:
     nodes = [slim_node(n) for n in wf.get("nodes", [])]
-    lines = [f"# Workflow: {wf.get('name', '(sin nombre)')}" + ("  [ACTIVO]" if wf.get("active") else "")]
+    lines = [f"# Workflow: {wf.get('name', '(unnamed)')}" + ("  [ACTIVO]" if wf.get("active") else "")]
     settings = clean_params(wf.get("settings") or {})
     if settings:
         lines.append("settings: " + ", ".join(f"{k}={v}" for k, v in settings.items()))
-    lines.append(f"\n## Nodos ({len(nodes)})")
+    lines.append(f"\n## Nodes ({len(nodes)})")
     for n in nodes:
         flags = []
         if n.get("disabled"):
-            flags.append("DESACTIVADO")
+            flags.append("DISABLED")
         if n.get("credentials"):
             flags.append("cred: " + ", ".join(map(str, n["credentials"].values())))
         if n.get("onError") or n.get("continueOnFail"):
@@ -143,15 +143,15 @@ def outline(wf: dict, code_lines=6, max_val=90) -> str:
             lines.append(f"    {key}: {sval}")
         for key, code in code_blocks:
             cl = code.strip("\n").splitlines()
-            lines.append(f"    {key}: ({len(cl)} líneas de código)")
+            lines.append(f"    {key}: ({len(cl)} lines of code)")
             for c in cl[:code_lines]:
                 lines.append(f"      | {c[:160]}")
             if code_lines and len(cl) > code_lines:
-                lines.append(f"      | … ver completo con --node \"{n['name']}\"")
+                lines.append(f"      | … see it in full with --node \"{n['name']}\"")
         if n.get("notes"):
-            lines.append(f"    nota: {str(n['notes'])[:max_val]}")
-    lines.append("\n## Conexiones")
-    lines += [f"- {e}" for e in edges(wf)] or ["- (sin conexiones)"]
+            lines.append(f"    note: {str(n['notes'])[:max_val]}")
+    lines.append("\n## Connections")
+    lines += [f"- {e}" for e in edges(wf)] or ["- (no connections)"]
     return "\n".join(lines)
 
 
@@ -161,10 +161,10 @@ def node_detail(wf: dict, name: str) -> str:
             s = slim_node(n)
             incoming = [e for e in edges(wf) if e.endswith(f"→ {n['name']}") or f"→ {n['name']} (" in e]
             outgoing = [e for e in edges(wf) if e.split(" → ")[0].split("[")[0] == n["name"]]
-            return (f"# Nodo: {n['name']} ({s['type']})\nentra: {incoming or '-'}\nsale: {outgoing or '-'}\n\n"
+            return (f"# Node: {n['name']} ({s['type']})\nin: {incoming or '-'}\nout: {outgoing or '-'}\n\n"
                     + json.dumps(s, ensure_ascii=False, indent=2))
     names = ", ".join(n.get("name", "?") for n in wf.get("nodes", []))
-    raise SystemExit(f"No encontré el nodo '{name}'. Nodos: {names}")
+    raise SystemExit(f"Node '{name}' not found. Nodes: {names}")
 
 
 def slim_json(wf: dict) -> dict:
@@ -179,15 +179,15 @@ def main(argv=None):
     except Exception:
         pass
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("file", help="export JSON de n8n, o - para stdin")
-    ap.add_argument("--node", help="mostrar completo solo este nodo")
-    ap.add_argument("--json", action="store_true", help="JSON limpio en vez de esquema")
-    ap.add_argument("--code-lines", type=int, default=6, help="líneas de código por nodo en el esquema")
+    ap.add_argument("file", help="n8n export JSON, or - for stdin")
+    ap.add_argument("--node", help="show only this node, in full")
+    ap.add_argument("--json", action="store_true", help="clean JSON instead of outline")
+    ap.add_argument("--code-lines", type=int, default=6, help="code lines per node in the outline")
     a = ap.parse_args(argv)
     raw = sys.stdin.read() if a.file == "-" else Path(a.file).read_text(encoding="utf-8-sig")
     wfs = load_workflows(raw)
     if not wfs:
-        raise SystemExit("No encontré ningún workflow (falta la clave 'nodes').")
+        raise SystemExit("No workflow found (missing 'nodes' key).")
     chunks = []
     for wf in wfs:
         if a.node:
@@ -200,8 +200,8 @@ def main(argv=None):
     print(text)
     before, after = est(raw), est(text)
     pct = 100 - (after * 100 // before) if before else 0
-    print(f"[n8n_slim] ~{before:,} → ~{after:,} tokens est. ({pct}% menos)"
-          + (f"; {n_red} secreto(s) redactado(s)" if n_red else ""), file=sys.stderr)
+    print(f"[n8n_slim] ~{before:,} → ~{after:,} est. tokens ({pct}% less)"
+          + (f"; {n_red} secret(s) redacted" if n_red else ""), file=sys.stderr)
 
 
 if __name__ == "__main__":
