@@ -58,4 +58,4 @@ scripts/bto_mcp.py            # servidor MCP opcional
 - Herramientas externas evaluadas (Repomix, Serena, ccusage, bm25s) y por qué se usan o no:
   ver `references/herramientas-externas.md`.
 
-Hecho por **BIFRYX**.
+Hecho por **BIFRYX** · Licencia [MIT](LICENSE).
