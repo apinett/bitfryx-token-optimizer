@@ -1,0 +1,29 @@
+name: macos
+
+# Separate from tests.yml so that a shortage of hosted macOS runners never marks a push as failed.
+# Runs every Monday and on demand (Actions → macos → Run workflow).
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.13"]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Doctor
+        run: python skills/bitfryx-token-optimizer/scripts/bto.py doctor
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
