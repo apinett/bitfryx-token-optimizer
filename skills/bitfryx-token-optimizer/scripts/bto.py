@@ -30,10 +30,13 @@ import re
 import sqlite3
 import sys
 import unicodedata
+import urllib.error
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
+DEFAULT_COUNT_MODEL = "claude-sonnet-5-5"
 STATE = ".bitfryx"
 DB_NAME = "index.sqlite3"
 MAX_BYTES = 500_000
@@ -136,6 +139,50 @@ def stem(t: str) -> str:
 def estimate_tokens(text: str) -> int:
     # Heuristic: characters/4. NOT a provider tokenizer count.
     return max(1, math.ceil(len(text) / 4)) if text else 0
+
+
+OPENAI_PREFIXES = ("gpt-", "o1", "o3", "o4", "text-embedding", "openai:")
+
+
+def count_exact(text: str, model: str | None = None) -> tuple[int, str]:
+    """Exact count with a provider tokenizer. Opt-in only.
+
+    - OpenAI-style model names (gpt-*, o1/o3/o4*, openai:NAME): local `tiktoken`, if installed.
+    - Anything else: Anthropic's free /v1/messages/count_tokens endpoint, which needs
+      ANTHROPIC_API_KEY. Secrets are redacted BEFORE the text leaves the machine, and the
+      count includes a few tokens of message overhead.
+    Raises RuntimeError with a readable reason when it cannot count.
+    """
+    model = model or os.environ.get("BTO_COUNT_MODEL") or DEFAULT_COUNT_MODEL
+    if model.startswith(OPENAI_PREFIXES):
+        name = model.split(":", 1)[1] if model.startswith("openai:") else model
+        try:
+            import tiktoken  # optional dependency
+        except ImportError:
+            raise RuntimeError("tiktoken is not installed (pip install tiktoken)") from None
+        try:
+            enc = tiktoken.encoding_for_model(name)
+        except KeyError:
+            enc = tiktoken.get_encoding("o200k_base")
+        return len(enc.encode(text)), f"tiktoken:{name}"
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise RuntimeError("set ANTHROPIC_API_KEY to use Anthropic's free token-counting endpoint")
+    safe, _ = redact(text)
+    base = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": safe or " "}]}).encode("utf-8")
+    req = urllib.request.Request(
+        base + "/v1/messages/count_tokens", data=body, method="POST",
+        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:200]
+        raise RuntimeError(f"Anthropic API error {e.code}: {detail}") from None
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"cannot reach the Anthropic API: {e.reason}") from None
+    return int(data["input_tokens"]), f"anthropic:{model}"
 
 
 def redact(text: str) -> tuple[str, int]:
@@ -610,6 +657,9 @@ def main(argv=None):
     x = sub.add_parser("forget"); x.add_argument("id", type=int)
     x = sub.add_parser("handoff"); x.add_argument("action", choices=["save", "show"]); x.add_argument("source", nargs="?", default="-")
     x = sub.add_parser("tokens"); x.add_argument("paths", nargs="+")
+    x.add_argument("--exact", action="store_true",
+                   help="also count with a provider tokenizer (Anthropic API key or tiktoken); sends redacted text")
+    x.add_argument("--model", help=f"model for --exact (default: $BTO_COUNT_MODEL or {DEFAULT_COUNT_MODEL})")
     a = ap.parse_args(argv)
     root = Path(a.root).resolve()
 
@@ -621,15 +671,27 @@ def main(argv=None):
              "encoding_stdout": sys.stdout.encoding, "bto": VERSION})
         return
     if a.cmd == "tokens":
-        rows, total = [], 0
+        rows, total, exact_total, method = [], 0, 0, None
         for pth in a.paths:
             txt = sys.stdin.read() if pth == "-" else Path(pth).read_text(encoding="utf-8", errors="replace")
             n = estimate_tokens(txt)
             total += n
-            rows.append({"file": pth, "characters": len(txt), "est_tokens": n})
-        out({"files": rows, "total_est_tokens": total, "note": "Estimate: characters/4."},
-            "\n".join(f"{r['est_tokens']:>9,}  {r['file']}" for r in rows)
-            + f"\n{total:>9,}  TOTAL (estimate, characters/4)")
+            row = {"file": pth, "characters": len(txt), "est_tokens": n}
+            if a.exact:
+                try:
+                    row["exact_tokens"], method = count_exact(txt, a.model)
+                    exact_total += row["exact_tokens"]
+                except RuntimeError as e:
+                    sys.exit(f"--exact: {e}")
+            rows.append(row)
+        result = {"files": rows, "total_est_tokens": total, "note": "Estimate: characters/4."}
+        lines = [f"{r['est_tokens']:>9,}  {r['file']}" for r in rows]
+        foot = f"\n{total:>9,}  TOTAL (estimate, characters/4)"
+        if a.exact:
+            result.update({"total_exact_tokens": exact_total, "exact_method": method})
+            lines = [f"{r['est_tokens']:>9,} est  {r['exact_tokens']:>9,} exact  {r['file']}" for r in rows]
+            foot = f"\n{total:>9,} est  {exact_total:>9,} exact  TOTAL ({method})"
+        out(result, "\n".join(lines) + foot)
         return
     if not root.is_dir():
         sys.exit(f"Folder not found: {root}")

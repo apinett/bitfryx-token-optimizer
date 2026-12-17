@@ -39,6 +39,19 @@ Download `bitfryx-token-optimizer.skill` from the
 [latest release](https://github.com/apinett/bitfryx-token-optimizer/releases/latest) and upload it
 where you manage skills in Claude. The scripts then run in Claude's own workspace.
 
+## Python package (PyPI)
+
+The scripts are also published as a package, with four commands: `bitfryx` (index, map, pack,
+memory, handoff, tokens), `bitfryx-n8n`, `bitfryx-log` and `bitfryx-mcp`.
+
+```bash
+pipx install bitfryx-token-optimizer          # or: pip install --user bitfryx-token-optimizer
+bitfryx -C path/to/project init && bitfryx -C path/to/project pack "task"
+uvx --from bitfryx-token-optimizer bitfryx doctor   # run without installing (needs uv)
+```
+
+Extras: `[mcp]` for the MCP server, `[tiktoken]` for exact counts on OpenAI models.
+
 ## Manual copy
 
 Copy `skills/bitfryx-token-optimizer/` into your agent's skills folder, for example:
@@ -50,15 +63,15 @@ Copy `skills/bitfryx-token-optimizer/` into your agent's skills folder, for exam
 
 ## Optional: MCP server
 
-For agents that call tools through MCP, or if you prefer tools over shell commands. Install the
-SDK once (`pip install --user mcp`; versions 1.x and 2.x work) and point your client at
-`bto_mcp.py`. One server per project; replace the paths with yours. On Windows, write paths
-with `\\` inside JSON.
+For agents that call tools through MCP, or if you prefer tools over shell commands. The easiest
+route is [uv](https://docs.astral.sh/uv/): `uvx` downloads the package with its `[mcp]` extra on
+first use, so there is no path to configure. One server per project; replace
+`/path/to/project` with yours (on Windows, write `\\` inside JSON).
 
 **Claude Code**
 
 ```bash
-claude mcp add bitfryx-bto -- python /path/to/skills/bitfryx-token-optimizer/scripts/bto_mcp.py --root /path/to/project --scan
+claude mcp add bitfryx-bto -- uvx --from "bitfryx-token-optimizer[mcp]" bitfryx-mcp --root /path/to/project --scan
 ```
 
 **Claude Desktop** (`claude_desktop_config.json`), **Cursor** (`.cursor/mcp.json`) and
@@ -68,8 +81,8 @@ claude mcp add bitfryx-bto -- python /path/to/skills/bitfryx-token-optimizer/scr
 {
   "mcpServers": {
     "bitfryx-bto": {
-      "command": "python",
-      "args": ["/path/to/skills/bitfryx-token-optimizer/scripts/bto_mcp.py", "--root", "/path/to/project", "--scan"]
+      "command": "uvx",
+      "args": ["--from", "bitfryx-token-optimizer[mcp]", "bitfryx-mcp", "--root", "/path/to/project", "--scan"]
     }
   }
 }
@@ -82,8 +95,8 @@ claude mcp add bitfryx-bto -- python /path/to/skills/bitfryx-token-optimizer/scr
   "servers": {
     "bitfryx-bto": {
       "type": "stdio",
-      "command": "python",
-      "args": ["/path/to/skills/bitfryx-token-optimizer/scripts/bto_mcp.py", "--root", "${workspaceFolder}", "--scan"]
+      "command": "uvx",
+      "args": ["--from", "bitfryx-token-optimizer[mcp]", "bitfryx-mcp", "--root", "${workspaceFolder}", "--scan"]
     }
   }
 }
@@ -93,9 +106,13 @@ claude mcp add bitfryx-bto -- python /path/to/skills/bitfryx-token-optimizer/scr
 
 ```toml
 [mcp_servers.bitfryx-bto]
-command = "python"
-args = ["/path/to/skills/bitfryx-token-optimizer/scripts/bto_mcp.py", "--root", "/path/to/project", "--scan"]
+command = "uvx"
+args = ["--from", "bitfryx-token-optimizer[mcp]", "bitfryx-mcp", "--root", "/path/to/project", "--scan"]
 ```
+
+Without uv: `pip install "bitfryx-token-optimizer[mcp]"` and use `bitfryx-mcp` as the command, or
+point at the skill's script directly (`python /path/to/skills/bitfryx-token-optimizer/scripts/bto_mcp.py`
+with `pip install --user mcp`). SDK versions 1.x and 2.x both work.
 
 Tools exposed: `project_status`, `project_outline`, `search_project_files`,
 `build_task_context`, `get_project_memory`, `save_project_memory` (writes only to the local

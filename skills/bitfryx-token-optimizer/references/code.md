@@ -82,7 +82,8 @@ Skipped automatically: `node_modules`, `venv`/`.venv`, `dist`, `build`, `.next`,
 
 ## Optional MCP server
 
-Only if the `mcp` package can be installed (`pip install --user mcp`). Per-client configuration
+Only if the `mcp` package can be installed. With uv, nothing to install by hand:
+`uvx --from "bitfryx-token-optimizer[mcp]" bitfryx-mcp --root PATH --scan`. Per-client configuration
 (Claude Desktop/Code, Cursor, VS Code, Codex, Gemini CLI) is in the repository's
 `docs/INSTALL.md`. Tools: `project_status`, `project_outline`, `search_project_files`,
 `build_task_context`, `get_project_memory`, `save_project_memory` (the last one writes only to

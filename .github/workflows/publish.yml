@@ -1,0 +1,53 @@
+name: publish
+
+# Publishes to PyPI when a GitHub release is published.
+# Uses PyPI Trusted Publishing (OIDC): no API token is stored anywhere.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Check that the release tag matches the code version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'EOF'
+          import os, re, sys
+          code = open("skills/bitfryx-token-optimizer/scripts/bto.py", encoding="utf-8").read()
+          version = re.search(r'^VERSION = "([^"]+)"', code, re.M).group(1)
+          tag = os.environ["TAG"].lstrip("v")
+          sys.exit(0 if version == tag else f"bto.py VERSION {version} != release tag {tag}")
+          EOF
+      - name: Run tests
+        run: python -m unittest discover -s tests
+      - name: Build
+        run: |
+          python -m pip install build
+          python -m build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

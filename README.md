@@ -33,6 +33,10 @@ npx skills add apinett/bitfryx-token-optimizer      # any compatible agent
 /plugin install bitfryx-token-optimizer --marketplace apinett/bitfryx-token-optimizer   # Claude Code
 ```
 
+```bash
+pipx install bitfryx-token-optimizer                # Python package: bitfryx, bitfryx-n8n, bitfryx-log, bitfryx-mcp
+```
+
 Claude app: upload the `.skill` file from the
 [latest release](https://github.com/apinett/bitfryx-token-optimizer/releases/latest).
 MCP setup for Claude Desktop, Cursor, VS Code, Codex and Gemini CLI, manual install and agents
@@ -65,7 +69,9 @@ tests/                            # unittest suite (no dependencies)
 
 ## Notes
 
-- Token figures are estimates (characters/4), not tokenizer counts.
+- Token figures are estimates (characters/4). For exact counts, `bto.py tokens FILE --exact` uses
+  Anthropic's free counting endpoint (`ANTHROPIC_API_KEY`; secrets are redacted before sending)
+  or `tiktoken` for OpenAI models (`--model gpt-4o`).
 - Search is lexical, not semantic.
 - External tools evaluated (Repomix, Serena, ccusage, bm25s) and why they are used or not:
   `skills/bitfryx-token-optimizer/references/external-tools.md`.

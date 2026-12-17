@@ -57,13 +57,15 @@ were copied there, or locally in a coding agent.
 | `bto.py -C PATH remember rule "text"` | save a durable rule or decision (`rule` and `constraint` are always included in packs) |
 | `bto.py -C PATH memory [query]` / `forget ID` | list or delete memory |
 | `bto.py -C PATH handoff save FILE\|-` / `show` | save or show the latest handoff |
-| `bto.py tokens FILE...` | estimate tokens before pasting something |
+| `bto.py tokens FILE... [--exact]` | estimate tokens before pasting something; `--exact` counts with a provider tokenizer |
 | `n8n_slim.py wf.json [--node N] [--json]` | n8n workflow → compact outline, one node, or clean JSON |
 | `log_trim.py app.log [--grep X] [--tail N]` | log → errors with context + the end, repeats collapsed |
 | `bto.py doctor` | check Python, SQLite and FTS5 |
 
 `bto_mcp.py` is optional: it exposes the same features as an MCP server for any MCP client if
-the `mcp` package can be installed (see `references/code.md`).
+the `mcp` package can be installed (see `references/code.md`). If the user installed the PyPI
+package `bitfryx-token-optimizer`, the same commands are available as `bitfryx`, `bitfryx-n8n`,
+`bitfryx-log` and `bitfryx-mcp`.
 
 ## Answering with fewer tokens
 
@@ -81,7 +83,10 @@ the `mcp` package can be installed (see `references/code.md`).
 All script figures are **estimates** (characters/4); non-English text usually has somewhat
 more tokens per character, so treat them as orders of magnitude. Do not promise a savings
 percentage without a comparable before/after measurement. `pack` reports at the end what
-pasting the cited files whole would cost: that is the valid comparison.
+pasting the cited files whole would cost: that is the valid comparison. When an exact number
+matters, `tokens --exact` counts with Anthropic's free counting endpoint (needs
+`ANTHROPIC_API_KEY`; the text is redacted before it is sent, so only use it with the user's
+consent) or with `tiktoken` for OpenAI models (`--model gpt-4o`).
 
 ## Security
 

@@ -1,7 +1,7 @@
 {
   "name": "bitfryx-token-optimizer",
   "displayName": "BITFRYX Token Optimizer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Save tokens and context: local repo index with line-numbered context packs, compact n8n workflows, trimmed logs and session handoffs. Python stdlib only.",
   "author": {
     "name": "BIFRYX",

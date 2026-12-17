@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -234,6 +235,52 @@ class LogTrimTests(unittest.TestCase):
         self.assertIn("lines omitted", out)
         self.assertRegex(out, r"\(×\d+\)")
         self.assertLess(stats["lines_out"], 40)
+
+
+class ExactCountTests(unittest.TestCase):
+    def test_requires_api_key(self):
+        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        with unittest.mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "ANTHROPIC_API_KEY"):
+                bto.count_exact("hello", "claude-sonnet-5-5")
+
+    def test_anthropic_request_is_redacted(self):
+        sent = {}
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"input_tokens": 42}'
+
+        def fake_urlopen(req, timeout=None):
+            sent["url"] = req.full_url
+            sent["headers"] = {k.lower(): v for k, v in req.header_items()}
+            sent["body"] = json.loads(req.data.decode("utf-8"))
+            return Resp()
+
+        with unittest.mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}), \
+                unittest.mock.patch("urllib.request.urlopen", fake_urlopen):
+            n, method = bto.count_exact(f"config token = \"{FAKE_ANTHROPIC}\"", "claude-sonnet-5-5")
+        self.assertEqual((n, method), (42, "anthropic:claude-sonnet-5-5"))
+        self.assertTrue(sent["url"].endswith("/v1/messages/count_tokens"))
+        self.assertEqual(sent["headers"]["anthropic-version"], "2023-06-01")
+        self.assertNotIn(FAKE_ANTHROPIC, json.dumps(sent["body"]))
+
+    def test_openai_models_use_tiktoken(self):
+        try:
+            import tiktoken  # noqa: F401
+        except ImportError:
+            with self.assertRaisesRegex(RuntimeError, "tiktoken"):
+                bto.count_exact("hello", "gpt-4o")
+        else:
+            n, method = bto.count_exact("hello world", "gpt-4o")
+            self.assertGreater(n, 0)
+            self.assertEqual(method, "tiktoken:gpt-4o")
 
 
 class CliAndManifestTests(unittest.TestCase):

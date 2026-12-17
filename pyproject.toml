@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bitfryx-token-optimizer"
+dynamic = ["version"]
+description = "Save tokens and context with AI agents: local repo index with line-numbered context packs, compact n8n workflows, trimmed logs and session handoffs."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "BIFRYX" }]
+keywords = ["llm", "tokens", "context", "agent-skills", "mcp", "claude", "n8n", "logs"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]
+tiktoken = ["tiktoken>=0.7"]
+
+[project.scripts]
+bitfryx = "bitfryx_bto.bto:main"
+bitfryx-n8n = "bitfryx_bto.n8n_slim:main"
+bitfryx-log = "bitfryx_bto.log_trim:main"
+bitfryx-mcp = "bitfryx_bto.bto_mcp:main"
+
+[project.urls]
+Homepage = "https://github.com/apinett/bitfryx-token-optimizer"
+Repository = "https://github.com/apinett/bitfryx-token-optimizer"
+Issues = "https://github.com/apinett/bitfryx-token-optimizer/issues"
+
+# The skill's scripts folder IS the Python package: one copy of the code for both.
+[tool.setuptools]
+packages = ["bitfryx_bto"]
+package-dir = { "bitfryx_bto" = "skills/bitfryx-token-optimizer/scripts" }
+
+[tool.setuptools.dynamic]
+version = { attr = "bitfryx_bto.bto.VERSION" }

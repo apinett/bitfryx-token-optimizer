@@ -28,7 +28,9 @@ except ImportError:
     try:
         from mcp.server.fastmcp import FastMCP as _Server
     except ImportError:
-        sys.exit("Missing the 'mcp' package (pip install --user mcp). Alternative: use bto.py from the command line.")
+        sys.exit("Missing the 'mcp' package: pip install \"bitfryx-token-optimizer[mcp]\" (or pip install --user mcp), "
+                 "or run it with: uvx --from \"bitfryx-token-optimizer[mcp]\" bitfryx-mcp --root PATH. "
+                 "Alternative: use bto.py from the command line.")
 
 mcp = _Server("bitfryx-bto")
 ROOT = Path.cwd()

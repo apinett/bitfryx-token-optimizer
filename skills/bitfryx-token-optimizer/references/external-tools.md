@@ -39,4 +39,8 @@ language: heavy for a low-memory laptop, so use it on another machine or later.
   exact count of a request (Anthropic has one; for OpenAI models, `tiktoken`). To lower costs
   there: prompt caching for a fixed system prompt, trimming the history you resend, and a small
   model for simple tasks. Check current provider docs before implementing.
+- **A file or prompt before sending it**: `bto.py tokens FILE --exact` uses Anthropic's free
+  counting endpoint (`ANTHROPIC_API_KEY`, model from `--model` or `BTO_COUNT_MODEL`) or local
+  `tiktoken` for OpenAI models. The text is redacted before it leaves the machine; the Anthropic
+  count includes a few tokens of message overhead.
 - **Chat apps**: no counter is exposed; use the scripts' estimates as orders of magnitude.
