@@ -498,8 +498,12 @@ class Vault:
             used += len(line) + 1
 
         def binding(n: Note) -> str:  # rules and style are always listed, shorter once over budget
-            text = shorten(n.text, 600 if used < max_chars * 0.6 else 160)
-            return f"- [{n.type}] {n.title}: {text}" + (f" (full: show {n.ref})" if text.endswith("…") else f" ({n.ref})")
+            limit = 600 if used < max_chars * 0.6 else 160
+            whole = shorten(n.text, len(n.text))
+            if len(whole) <= limit:
+                return f"- [{n.type}] {n.title}: {whole} ({n.ref})"
+            # half a rule is misleading: prefer its summary, and always say where the exact words are
+            return f"- [{n.type}] {n.title}: {shorten(n.summary or whole, max(limit, 300))} (exact words: show {n.ref})"
 
         add(f"# {name} (vault: {self.name})")
         idx = self.index_path(project)

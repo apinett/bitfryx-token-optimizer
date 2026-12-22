@@ -12,7 +12,8 @@ chat can reach it. Use `scripts/vault.py` (or `bitfryx-vault`, or the `vault_*` 
 2. `vault.py sync`, so you read the latest notes.
 3. `vault.py open PROJECT`: rules, style, last session, list of decisions. **Rules and style notes
    are the user's own decisions: follow them in everything you write or build in this chat.**
-4. Read a note in full with `show REF` only when the task needs it.
+4. Read a note in full with `show REF` when the task needs it. A long rule is listed by its summary:
+   read its exact words before doing the work it governs, and give long rules a `--summary`.
 
 If the project is unknown, ask or use `new PROJECT --summary "..."`. Several vaults (personal,
 work) stay separate: never move, copy or quote content from one into another.

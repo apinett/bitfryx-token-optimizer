@@ -327,6 +327,12 @@ class VaultTests(unittest.TestCase):
         for expected in ["Short sentences", "Business software", "Test it", *(f"Rule number {i}:" for i in range(30))]:
             self.assertIn(expected, text)
 
+    def test_open_uses_the_summary_of_a_long_rule(self):
+        self.v.save("orbyx", "rule", "Long", "step " * 300 + "LAST STEP", summary="Do every step, also the last one")
+        text = self.v.open("orbyx")
+        self.assertIn("Do every step, also the last one (exact words: show orbyx/long)", text)
+        self.assertIn("LAST STEP", self.v.show("orbyx/long"))
+
     def test_vaults_do_not_mix(self):
         self.v.save("orbyx", "note", "Private", "personal thing")
         vault.init(self.dir / "work", "work", "en")
