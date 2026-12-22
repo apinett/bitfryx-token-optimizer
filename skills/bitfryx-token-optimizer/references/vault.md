@@ -6,14 +6,26 @@ chat can reach it. Use `scripts/vault.py` (or `bitfryx-vault`, or the `vault_*` 
 
 ## Start of a chat
 
-1. `vault.py list`. If the vault is not on this machine but the user has a repository for it and
-   you can clone it: clone it, then `vault.py register PATH`. If there is none, offer to create one
-   (`init PATH --name NAME --lang es|en --remote PRIVATE_URL`); do not create it unasked.
-2. `vault.py sync`, so you read the latest notes.
-3. `vault.py open PROJECT`: rules, style, last session, list of decisions. **Rules and style notes
-   are the user's own decisions: follow them in everything you write or build in this chat.**
-4. Read a note in full with `show REF` when the task needs it. A long rule is listed by its summary:
-   read its exact words before doing the work it governs, and give long rules a `--summary`.
+One command connects, syncs and opens:
+
+```
+vault.py start SOURCE PROJECT      # SOURCE: OWNER/REPO, a Git URL, a folder or a registered name
+```
+
+1. **Which vault**: the one the user names, or the one in their instructions or memory. Otherwise
+   `vault.py list`; if there is none, ask for the repository. Offer to create a vault
+   (`init PATH --name NAME --lang es|en --remote PRIVATE_URL`) but do not do it unasked.
+2. **Cloud chats (Claude app on phone or web)**: the workspace starts empty and Git only reaches the
+   repositories the chat was given. If you have a tool to add a repository, use it with write
+   (push) access, clone where it says, then `vault.py start FOLDER PROJECT`. If access is denied,
+   the user has to give Claude access to that repository in GitHub. Never ask for a token in the chat.
+3. **Read what it prints**: rules, style, last session, list of decisions. **Rules and style notes
+   are the user's own decisions: follow them in everything you write or build in this chat.** With
+   `NOT SYNCED`, tell the user why: you are reading a copy that may be old.
+4. Read a note in full with `show REF` only when the task needs it.
+
+In a cloud chat, `sync` right after each `save`: the workspace is not kept, and neither is a note
+that was not pushed.
 
 If the project is unknown, ask or use `new PROJECT --summary "..."`. Several vaults (personal,
 work) stay separate: never move, copy or quote content from one into another.

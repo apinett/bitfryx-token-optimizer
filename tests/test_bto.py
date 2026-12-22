@@ -408,6 +408,50 @@ class VaultTests(unittest.TestCase):
             b.sync()
         self.assertEqual(b.find("shop/prices").text, "In euros")
 
+    def test_start_connects_syncs_and_opens(self):
+        remote = self.dir / "remote.git"
+        remote.mkdir()
+        vault.git(remote, "init", "-q", "--bare")
+        vault.git(remote, "symbolic-ref", "HEAD", "refs/heads/main")
+        a = vault.Vault(Path(vault.init(self.dir / "a", "shared", "en", str(remote))["path"]))
+        a.new_project("shop")
+        a.save("shop", "rule", "Prices", "In pesos")
+        a.sync()
+        self.assertFalse(a.sync()["pushed"])  # nothing new to upload
+        os.environ["BTO_HOME"] = str(self.dir / "home-b")
+        url, into = remote.as_uri(), str(self.dir / "b")
+        r = vault.start(url, "shop", into)
+        self.assertEqual((r["vault"], r["sync"], r["warning"][:9]), ("shared", "up to date", "Could not"))
+        self.assertIn("In pesos", r["context"])
+        a.save("shop", "rule", "Currency", "Never dollars")
+        a.sync()
+        for source in (url, "shared", into):  # already on this device: reused, not cloned again
+            r = vault.start(source, "shop")
+            self.assertEqual(Path(r["path"]), Path(into).resolve())
+            self.assertIn("Never dollars", r["context"])
+        shutil.move(str(remote), str(self.dir / "gone.git"))
+        r = vault.start("shared", "shop")
+        self.assertEqual(r["sync"], "NOT SYNCED")
+        self.assertIn("out of date", r["warning"])
+        self.assertIn("In pesos", r["context"])
+
+    def test_start_never_creates_or_accepts_unsafe_sources(self):
+        for source in ("me/vault", "github.com/me/vault", "https://github.com/me/vault/"):
+            self.assertEqual(vault.repo_url(source), "https://github.com/me/vault")
+        self.assertTrue(vault.same_repo("git@github.com:Me/vault.git", "https://github.com/me/vault"))
+        self.assertFalse(vault.same_repo("https://github.com/me/vault2", "https://github.com/me/vault"))
+        with self.assertRaisesRegex(vault.VaultError, "token"):
+            vault.start("https://user:pass@github.com/me/vault")
+        with unittest.mock.patch.object(vault, "is_public", return_value=True):
+            with self.assertRaisesRegex(vault.VaultError, "PUBLIC"):
+                vault.start("me/vault", into=str(self.dir / "p"))
+        empty = self.dir / "empty.git"
+        empty.mkdir()
+        vault.git(empty, "init", "-q", "--bare")
+        with self.assertRaisesRegex(vault.VaultError, "no vault yet"):
+            vault.start(empty.as_uri(), into=str(self.dir / "e"))
+        self.assertFalse((self.dir / "e" / vault.META_FILE).exists())
+
 
 class SessionModeTests(unittest.TestCase):
     HOOK = ROOT / "hooks" / "session-start.sh"

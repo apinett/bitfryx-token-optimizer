@@ -102,8 +102,8 @@ Obsidian is not required.
    bitfryx-vault sync
    ```
 
-   On another device, the same `init` command connects to the existing vault. Without the PyPI
-   package, use `python skills/bitfryx-token-optimizer/scripts/vault.py` instead of `bitfryx-vault`.
+   On another device, `bitfryx-vault start YOU/my-vault shop` connects, syncs and opens the project
+   in one step. Without the PyPI package, use `python skills/bitfryx-token-optimizer/scripts/vault.py` instead of `bitfryx-vault`.
 3. In a chat with the skill, just say it:
 
 | You say | What happens |
@@ -120,9 +120,24 @@ Obsidian is not required.
 - Coming from `bto.py remember`? `bitfryx-vault import-memory REPO --into PROJECT`.
 
 **Where it works.** Any agent that can run commands on the machine that has the vault (Claude Code,
-Codex, Cursor…), and Claude Desktop through MCP ([docs/INSTALL.md](docs/INSTALL.md)). The Claude app's
-own workspace does not keep files between chats, so there the agent must be able to clone and push
-the private repository.
+Codex, Cursor…), Claude Desktop through MCP ([docs/INSTALL.md](docs/INSTALL.md)), and the Claude app.
+
+### From your phone or the web
+
+No server needed: GitHub is the meeting point. Set it up once:
+
+1. Add the skill to Claude, and connect GitHub to Claude with access to your private vault repository.
+2. Add this line to your personal instructions in Claude's settings:
+
+   > My BTO vault is github.com/YOU/my-vault. When I ask to open a project, use the
+   > bitfryx-token-optimizer skill and open it from there.
+
+From then on, start any new chat with **"Open project shop"**. Without step 2, name the repository in
+the message: "session mode, my vault is github.com/YOU/my-vault, open project shop".
+
+The app's workspace is not kept between chats, so the agent pushes each note as it saves it. This
+needs a chat that can run commands and reach your repository; if it cannot, the agent should say so.
+Opening a vault this way was checked in the Claude mobile app in December 2026.
 
 ## Claude Desktop, step by step
 
@@ -293,7 +308,8 @@ pero no hace falta tenerlo.
    bitfryx-vault sync
    ```
 
-   En otra PC, el mismo comando `init` se conecta al vault que ya existe.
+   En otra PC, `bitfryx-vault start VOS/mi-vault tienda` conecta, sincroniza y abre el proyecto en un
+   solo paso.
 3. En el chat, con el skill activo:
 
 | Decís | Qué hace |
@@ -306,6 +322,22 @@ pero no hace falta tenerlo.
 Se guarda en el momento sólo lo que decidís **explícitamente**. Para separar trabajo y personal, creá
 dos vaults: no se mezclan nunca. `sync` no sube nada si encuentra un secreto, si el repo de GitHub es
 público o si la misma nota cambió en dos dispositivos.
+
+**Desde el celular o la web.** No hace falta un servidor: el punto de encuentro es GitHub. Se prepara
+una sola vez:
+
+1. Agregá el skill a Claude y conectá GitHub a Claude con acceso al repo privado de tu vault.
+2. Sumá esta línea a tus instrucciones personales, en la configuración de Claude:
+
+   > Mi vault de BTO está en github.com/VOS/mi-vault. Cuando pida abrir un proyecto, usá el skill
+   > bitfryx-token-optimizer y abrilo desde ahí.
+
+Después, en cualquier chat nuevo alcanza con **"Abrí el proyecto tienda"**. Sin el paso 2, nombrá el
+repo en el mensaje: "modo sesión, mi vault está en github.com/VOS/mi-vault, abrí el proyecto tienda".
+
+La app no conserva los archivos entre chats, así que el agente sube cada nota apenas la guarda. El chat
+tiene que poder ejecutar comandos y llegar a tu repo; si no puede, el agente debería avisarte. Abrir un
+vault de esta forma se comprobó en la app de Claude para celular en diciembre de 2026.
 
 ### Claude Desktop paso a paso
 
