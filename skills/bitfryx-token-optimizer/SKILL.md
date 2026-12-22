@@ -28,7 +28,7 @@ when a phase ends."), then apply these rules to every turn until the user says "
    never echo their output back; refer to it ("L88 above").
 4. **Keep a silent ledger.** Track goals, decisions, files touched, and what is verified versus
    not. Do not print it every turn; it makes the handoff nearly free.
-5. **Vault, if there is one.** Open the project at the start; save word for word only what the
+5. **Vault, if there is one.** Open the project at the start (`vault.py start`); save word for word only what the
    user explicitly decides; propose the rest when closing (`references/vault.md`).
 6. **Checkpoints.** When a deliverable or phase ends, the topic changes, or the chat has piled
    up large outputs, offer a handoff in one line (`references/sessions.md`).
@@ -60,7 +60,7 @@ first, a spreadsheet by headers and range first.
 | Log, traceback, long console output | `log_trim.py` (with `--grep` for an id or keyword) | `references/logs-and-data.md` |
 | Spreadsheet, CSV, PDF, screenshot | headers + the exact range/page | `references/logs-and-data.md` |
 | Long chat, topic change, "let's continue tomorrow" | write a handoff and save it | `references/sessions.md` |
-| "Open project X", "save this", "bring X from project Y", "close the session" | `vault.py` `open` / `save` / `link` / `close` + `sync` | `references/vault.md` |
+| "Open project X", "save this", "bring X from project Y", "close the session" | `vault.py` `start` / `save` / `link` / `close` + `sync` | `references/vault.md` |
 | Measure usage; external tools | `tokens`, `status`; Repomix/Serena/ccusage | `references/external-tools.md` |
 
 Read only the reference for the case at hand.
@@ -89,6 +89,7 @@ were copied there, or locally in a coding agent.
 | `bto.py tokens FILE... [--exact]` | estimate tokens before pasting something; `--exact` counts with a provider tokenizer |
 | `n8n_slim.py wf.json [--node N] [--json]` | n8n workflow → compact outline, one node, or clean JSON |
 | `log_trim.py app.log [--grep X] [--tail N]` | log → errors with context + the end, repeats collapsed |
+| `vault.py start OWNER/REPO PROJECT` | start of a chat on any device: connect to the vault, sync it and open the project |
 | `vault.py open PROJECT` / `search "words"` / `show REF` | memory shared across chats: project context, search in all projects, one note |
 | `vault.py save PROJECT TYPE "title" --text "exact words"` | save what the user decided (`--replaces REF` if it supersedes another) |
 | `vault.py link\|copy REF --into PROJECT` / `close PROJECT -` / `sync` | bring from another project; save the session; commit, pull and push |

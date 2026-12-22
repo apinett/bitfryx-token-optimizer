@@ -6,6 +6,7 @@ A vault is a folder (usually a PRIVATE Git repository) with one subfolder per pr
 What the user decided is stored word for word, apart from any summary the agent adds.
 
     python vault.py init PATH --name personal --lang es [--remote GIT_URL]
+    python vault.py start OWNER/REPO orbyx          # any device: connect, sync and open in one step
     python vault.py new orbyx --summary "Business management software"
     python vault.py open orbyx                      # rules, style, last session: start of a chat
     python vault.py save orbyx decision "Login" --text "The user's exact words" [--summary "..."]
@@ -620,7 +621,10 @@ class Vault:
                 git(self.root, "rebase", "--abort", check=False)
                 raise VaultError("The same notes changed on two devices; nothing was lost or uploaded. "
                                  "Resolve by hand: " + (", ".join(files) or "see git status")) from None
-            result["pulled"] = git(self.root, "rev-parse", "HEAD") != before
+            head = git(self.root, "rev-parse", "HEAD")
+            result["pulled"] = head != before
+            if head == git(self.root, "rev-parse", "FETCH_HEAD"):
+                return result  # the remote already has everything
         git(self.root, "push", "-q", "-u", "origin", branch)
         result["pushed"] = True
         return result
@@ -703,6 +707,73 @@ def init(path: Path, name: str, lang: str = "en", remote: str = "") -> dict:
     return {"name": register(root), "path": str(root), "created": True}
 
 
+def repo_url(source: str) -> str:
+    """Clone URL for OWNER/REPO, github.com/OWNER/REPO or any Git URL; '' if it is none of them."""
+    s = source.strip().rstrip("/")
+    if re.match(r"https?://[^/]*@", s):
+        raise VaultError("Do not put a token or password in the URL. Sign in to Git on this machine instead.")
+    if re.match(r"(https?|ssh|file)://|[\w.-]+@[\w.-]+:", s):
+        return s
+    m = re.fullmatch(r"(?:(?:www\.)?github\.com/)?([\w-]+/[\w.-]+)", s)
+    return f"https://github.com/{m.group(1)}" if m else ""
+
+
+def same_repo(a: str, b: str) -> bool:
+    def key(url: str) -> str:
+        url = re.sub(r"^(\w+://)?([^/@]*@)?", "", url.strip()).replace(":", "/")
+        return re.sub(r"(\.git)?/*$", "", url).lower()
+    return key(a) == key(b)
+
+
+def connect(source: str, into: str = "") -> Vault:
+    """An existing vault, from its registered name, its folder or its repository. Never creates one."""
+    vaults = registered()
+    if source in vaults and (Path(vaults[source]) / META_FILE).is_file():
+        return Vault(Path(vaults[source]))
+    folder = Path(source).expanduser()
+    if folder.is_dir():
+        name = register(folder)
+        return Vault(Path(registered()[name]))
+    url = repo_url(source)
+    if not url:
+        raise VaultError(f"'{source}' is not a registered vault, a folder or a repository (OWNER/REPO or URL).")
+    for path in vaults.values():
+        if (Path(path) / META_FILE).is_file() and same_repo(git(Path(path), "remote", "get-url", "origin", check=False), url):
+            return Vault(Path(path))
+    if is_public(url):
+        raise VaultError(f"{url} is PUBLIC. A vault holds your decisions: make the repository private first.")
+    name = re.sub(r"\.git$", "", re.split(r"[/:]", url)[-1])
+    root = (Path(into).expanduser() if into else Path.home() / "vaults" / name).resolve()
+    if root.exists() and any(root.iterdir()):
+        if not same_repo(git(root, "remote", "get-url", "origin", check=False), url):
+            raise VaultError(f"{root} already has something else; choose another folder with --into.")
+    else:
+        root.parent.mkdir(parents=True, exist_ok=True)
+        git(root.parent, "clone", "-q", url, str(root))
+    if not (root / META_FILE).is_file():
+        raise VaultError(f"{url} was cloned to {root}, but it has no vault yet. "
+                         f"If it is an empty repository, create one: vault.py init \"{root}\" --name NAME")
+    register(root)
+    return Vault(root)
+
+
+def start(source: str, project: str = "", into: str = "", max_chars: int = 6000) -> dict:
+    """Connect, sync and open: everything a new chat needs. If sync stops, open the local copy and say so."""
+    v = connect(source, into)
+    result = {"vault": v.name, "path": str(v.root), "projects": [], "context": "", "warning": ""}
+    try:
+        r = v.sync()
+        result["sync"] = ", ".join(w for w in ("committed", "pulled", "pushed") if r[w]) or "up to date"
+        result["warning"] = r["warning"]
+    except VaultError as e:
+        result["sync"] = "NOT SYNCED"
+        result["warning"] = f"This is the local copy and may be out of date. {e}"
+    result["projects"] = v.projects()
+    if project:
+        result["context"] = v.open(project, max_chars)
+    return result
+
+
 # ---------------------------------------------------------------- CLI
 
 def build_parser() -> argparse.ArgumentParser:
@@ -714,6 +785,10 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("path"); x.add_argument("--name", required=True)
     x.add_argument("--lang", choices=sorted(LANGS), default="en", help="language of folders and headings")
     x.add_argument("--remote", default="", help="URL of a PRIVATE Git repository")
+    x = sub.add_parser("start", help="start of a chat: connect to a vault, sync it and open a project")
+    x.add_argument("source", help="registered name, folder, OWNER/REPO or Git URL"); x.add_argument("project", nargs="?", default="")
+    x.add_argument("--into", default="", metavar="FOLDER", help="where to clone it (default: ~/vaults/REPO)")
+    x.add_argument("--max-chars", type=int, default=6000)
     x = sub.add_parser("register", help="use an existing vault folder on this machine"); x.add_argument("path")
     sub.add_parser("list", help="registered vaults and their projects")
     x = sub.add_parser("new", help="create a project"); x.add_argument("project"); x.add_argument("--summary", default="")
@@ -755,6 +830,10 @@ def run(a: argparse.Namespace) -> tuple[object, str]:
     if a.cmd == "init":
         r = init(Path(a.path), a.name, a.lang, a.remote)
         return r, f"Vault '{r['name']}' {'created' if r['created'] else 'connected'}: {r['path']}"
+    if a.cmd == "start":
+        r = start(a.source, a.project, a.into, a.max_chars)
+        head = f"Vault '{r['vault']}' ({r['path']}): {r['sync']}" + (f"\nWARNING: {r['warning']}" if r["warning"] else "")
+        return r, f"{head}\n\n{r['context']}" if r["context"] else f"{head}\nProjects: {', '.join(r['projects']) or 'none yet'}"
     if a.cmd == "register":
         name = register(Path(a.path))
         return {"name": name}, f"Vault '{name}' registered"
