@@ -9,9 +9,10 @@ you do not need it: the agent can run bto.py directly.
 Claude Desktop config (claude_desktop_config.json); other clients: see docs/INSTALL.md:
     "bitfryx-bto": {"command": "python", "args": ["C:\\path\\scripts\\bto_mcp.py", "--root", "C:\\path\\project"]}
 
-Read-only tools over the project, plus one that writes ONLY to the local memory
-(.bitfryx/index.sqlite3). It runs no commands, writes no project files and makes no
-network calls.
+With --root: read-only tools over the project, plus one that writes ONLY to the local memory
+(.bitfryx/index.sqlite3). They run no commands, write no project files and use no network.
+With --vault NAME: tools that read and write notes in that one vault. Only vault_sync runs Git
+and uses the network (it pushes to the vault's own remote).
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bto  # noqa: E402
+import vault as vault_mod  # noqa: E402
 
 try:  # mcp SDK 2.x renamed FastMCP -> MCPServer; both are supported
     from mcp.server.mcpserver import MCPServer as _Server
@@ -33,10 +35,13 @@ except ImportError:
                  "Alternative: use bto.py from the command line.")
 
 mcp = _Server("bitfryx-bto")
-ROOT = Path.cwd()
+ROOT = None  # set by --root
+VAULT = None  # set by --vault: this server can only touch that one vault
 
 
 def _con():
+    if ROOT is None:
+        raise RuntimeError("This server was started without --root, so it has no project index (vault tools only).")
     return bto.connect(ROOT)
 
 
@@ -104,17 +109,91 @@ def save_project_memory(category: str, content: str) -> dict:
         con.close()
 
 
+# ---------------------------------------------------------------- vault tools (only with --vault)
+
+def vault_open(project: str) -> str:
+    """Start or resume a project: its rules and style word for word, last session and list of decisions."""
+    return VAULT.open(project)
+
+
+def vault_projects() -> list[str]:
+    """Projects in this vault."""
+    return VAULT.projects()
+
+
+def vault_new_project(project: str, summary: str = "") -> dict:
+    """Create a project in this vault."""
+    name, created = VAULT.new_project(project, summary)
+    return {"project": name, "created": created}
+
+
+def vault_save(project: str, type: str, title: str, text: str, summary: str = "", replaces: str = "",
+               confirmed: bool = False) -> dict:
+    """Save something the user EXPLICITLY decided. `text` must be the user's exact words, not a paraphrase.
+    type: decision, rule, style, piece (text or code to reuse) or note. Use project "_global" for what applies
+    everywhere. `replaces`: the note this one supersedes. `confirmed`: you proposed it and the user accepted.
+    Tell the user what was saved."""
+    return VAULT.save(project, type, title, text, summary, replaces=replaces, confirmed=confirmed)
+
+
+def vault_search(query: str, project: str = "", limit: int = 6) -> list[dict]:
+    """Search the notes of every project in this vault (or only one)."""
+    return VAULT.search(query, min(max(limit, 1), 10), project or None)
+
+
+def vault_show(ref: str) -> str:
+    """One note in full (e.g. "orbyx/login"); follows links and replacements to the note in force."""
+    return VAULT.show(ref)
+
+
+def vault_bring(ref: str, into: str, mode: str = "link") -> dict:
+    """Bring a note from one project into another: mode "link" follows later changes, "copy" stays frozen."""
+    if mode not in ("link", "copy"):
+        raise ValueError('mode must be "link" or "copy"')
+    return VAULT.link(ref, into) if mode == "link" else VAULT.copy(ref, into)
+
+
+def vault_close(project: str, summary: str, title: str = "") -> dict:
+    """Save the summary of this session (goal, verified vs not verified, next step) in the project."""
+    return VAULT.close(project, summary, title)
+
+
+def vault_sync() -> dict:
+    """Commit, pull and push the vault to its own private Git remote."""
+    return VAULT.sync()
+
+
+VAULT_TOOLS = (vault_open, vault_projects, vault_new_project, vault_save, vault_search, vault_show, vault_bring,
+               vault_close, vault_sync)
+
+
+def use_vault(name: str) -> None:
+    global VAULT
+    VAULT = vault_mod.pick_vault(name)
+    for fn in VAULT_TOOLS:
+        mcp.tool()(fn)
+
+
 def main():
     global ROOT
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", required=True)
+    ap.add_argument("--root", help="project folder to index")
+    ap.add_argument("--vault", help="vault name or folder; adds the vault tools, limited to that vault")
     ap.add_argument("--scan", action="store_true", help="re-scan on startup")
     a = ap.parse_args()
-    ROOT = Path(a.root).resolve()
-    if not ROOT.is_dir():
-        sys.exit(f"Folder not found: {ROOT}")
-    if a.scan:
-        bto.scan(ROOT)
+    if not a.root and not a.vault:
+        ap.error("use --root PROJECT_FOLDER, --vault NAME, or both")
+    if a.root:
+        ROOT = Path(a.root).resolve()
+        if not ROOT.is_dir():
+            sys.exit(f"Folder not found: {ROOT}")
+        if a.scan:
+            bto.scan(ROOT)
+    if a.vault:
+        try:
+            use_vault(a.vault)
+        except vault_mod.VaultError as e:
+            sys.exit(f"vault: {e}")
     mcp.run()
 
 

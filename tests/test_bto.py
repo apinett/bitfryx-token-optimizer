@@ -24,6 +24,7 @@ sys.path.insert(0, str(SCRIPTS))
 import bto  # noqa: E402
 import log_trim  # noqa: E402
 import n8n_slim  # noqa: E402
+import vault  # noqa: E402
 
 FAKE_META = "EAA" + "Gm0PX4ZCpsBA" + "x" * 40
 FAKE_ANTHROPIC = "sk-" + "ant-" + "api03-" + "A" * 30
@@ -283,6 +284,125 @@ class ExactCountTests(unittest.TestCase):
             self.assertEqual(method, "tiktoken:gpt-4o")
 
 
+class VaultTests(unittest.TestCase):
+    WORDS = "Login with Supabase, no passwords.\n\n  - only  e-mail (ñ, \"quotes\", <!-- x -->)"
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp()).resolve()
+        env = {"BTO_HOME": str(self.dir / "home"), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        patch = unittest.mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        vault.init(self.dir / "me", "personal", "es")
+        self.v = vault.pick_vault()
+        self.v.new_project("Orbyx", "Business software")
+        self.v.new_project("Shop")
+
+    def test_words_are_kept_exactly(self):
+        r = self.v.save("orbyx", "decision", "Login", self.WORDS, summary="My summary")
+        note = self.v.find(r["ref"])
+        self.assertEqual((note.text, note.summary), (self.WORDS, "My summary"))
+        self.assertFalse(self.v.save("orbyx", "decision", "Again", self.WORDS)["new"])
+
+    def test_link_follows_replacement_and_copy_does_not(self):
+        self.v.save("orbyx", "decision", "Login", self.WORDS)
+        self.v.link("orbyx/login", "shop")
+        copied = self.v.copy("orbyx/login", "shop")
+        self.v.save("orbyx", "decision", "Login 2", "Now with Google", replaces="orbyx/login")
+        self.assertIn("Now with Google", self.v.show("shop/orbyx-login"))
+        self.assertEqual(self.v.find(copied["ref"]).text, self.WORDS)
+        self.assertEqual(self.v.find("orbyx/login").text, self.WORDS)  # history stays
+        self.assertNotIn("orbyx/login", [h["ref"] for h in self.v.search("login supabase")])
+        self.assertIn("orbyx/login", [h["ref"] for h in self.v.search("login supabase", everything=True)])
+        self.assertEqual(self.v.check(), [])
+
+    def test_open_never_hides_rules(self):
+        for i in range(30):
+            self.v.save("orbyx", "rule", f"Rule number {i}", f"rule {i} " + "x" * 400)
+        self.v.save("_global", "style", "Tone", "Short sentences")
+        self.v.close("orbyx", "## Next\nTest it")
+        text = self.v.open("orbyx", 3000)
+        for expected in ["Short sentences", "Business software", "Test it", *(f"Rule number {i}:" for i in range(30))]:
+            self.assertIn(expected, text)
+
+    def test_vaults_do_not_mix(self):
+        self.v.save("orbyx", "note", "Private", "personal thing")
+        vault.init(self.dir / "work", "work", "en")
+        work = vault.pick_vault("work")
+        work.new_project("rpa")
+        with self.assertRaises(vault.VaultError):
+            vault.pick_vault()
+        self.assertEqual(vault.pick_vault(project="rpa").name, "work")
+        with self.assertRaises(vault.VaultError):
+            work.copy("orbyx/private", "rpa")
+        self.assertEqual(work.search("personal thing"), [])
+
+    def test_names_cannot_leave_the_vault(self):
+        for bad in ("../../etc", "C:\\Windows", "con", "日本"):
+            self.assertEqual(self.v.project_dir(bad).parent, self.v.root / "proyectos")
+        with self.assertRaises(vault.VaultError):
+            self.v.save("orbix", "note", "typo", "project does not exist")
+
+    def test_notes_edited_in_obsidian(self):
+        p = self.v.root / "proyectos" / "orbyx" / "ideas.md"
+        write(p, "---\ntags:\n  - ui\n  - 'dark mode'\n---\nUse the blue palette\n")
+        self.assertEqual(self.v.find("ideas").meta["tags"], ["ui", "dark mode"])
+        self.assertEqual(self.v.search("palette")[0]["ref"], "orbyx/ideas")
+        self.v.save("orbyx", "note", "Palette", "Green now", replaces="orbyx/ideas")
+        after = p.read_text(encoding="utf-8")
+        self.assertIn("  - 'dark mode'\nstatus: \"replaced\"", after)
+        self.assertIn("Use the blue palette", after)
+
+    def test_import_repo_memory_once(self):
+        repo = self.dir / "repo"
+        repo.mkdir()
+        con = bto.connect(repo)
+        bto.remember(con, "regla", "Always in pesos")
+        bto.save_handoff(con, "# Handoff\nnext: test")
+        con.close()
+        self.assertEqual(self.v.import_memory(repo, "shop"), {"imported": 2, "already_there": 0})
+        self.assertEqual(self.v.import_memory(repo, "shop"), {"imported": 0, "already_there": 2})
+        self.assertIn("[rule] Always in pesos", self.v.open("shop"))
+
+    def test_secrets_are_redacted_and_block_sync(self):
+        self.assertEqual(self.v.save("orbyx", "note", "Key", f"it is {FAKE_ANTHROPIC}")["redacted"], 1)
+        self.assertNotIn(FAKE_ANTHROPIC, self.v.show("orbyx/key"))
+        vault.git(self.v.root, "init", "-q")
+        write(self.v.root / "by-hand.md", FAKE_ANTHROPIC)
+        with self.assertRaisesRegex(vault.VaultError, "by-hand.md"):
+            self.v.sync()
+
+    def test_sync_refuses_public_repository(self):
+        vault.git(self.v.root, "init", "-q")
+        vault.git(self.v.root, "remote", "add", "origin", "https://github.com/a/b.git")
+        with unittest.mock.patch.object(vault, "is_public", return_value=True):
+            with self.assertRaisesRegex(vault.VaultError, "PUBLIC"):
+                self.v.sync()
+
+    def test_two_devices_and_conflict(self):
+        remote = self.dir / "remote.git"
+        remote.mkdir()
+        vault.git(remote, "init", "-q", "--bare")
+        a = vault.Vault(Path(vault.init(self.dir / "a", "shared", "en", str(remote))["path"]))
+        a.new_project("shop")
+        a.save("shop", "rule", "Prices", "In pesos")
+        self.assertTrue(a.sync()["pushed"])
+        os.environ["BTO_HOME"] = str(self.dir / "home-b")
+        r = vault.init(self.dir / "b", "ignored", "es", str(remote))
+        self.assertEqual((r["name"], r["created"]), ("shared", False))
+        b = vault.Vault(Path(r["path"]))
+        self.assertEqual(b.find("shop/prices").text, "In pesos")
+        for v, word in ((a, "dollars"), (b, "euros")):
+            p = v.find("shop/prices").path
+            vault.write_text(p, vault.read_text(p).replace("In pesos", f"In {word}"))
+        a.sync()
+        with self.assertRaisesRegex(vault.VaultError, "prices.md"):
+            b.sync()
+        self.assertEqual(b.find("shop/prices").text, "In euros")
+
+
 class SessionModeTests(unittest.TestCase):
     HOOK = ROOT / "hooks" / "session-start.sh"
 
@@ -359,6 +479,15 @@ class CliAndManifestTests(unittest.TestCase):
         import bto_mcp
         names = [t.name for t in asyncio.run(bto_mcp.mcp.list_tools())]
         self.assertIn("build_task_context", names)
+        self.assertNotIn("vault_save", names)  # only with --vault
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {"BTO_HOME": d}):
+            vault.init(Path(d) / "v", "test", "en")
+            bto_mcp.use_vault("test")
+            names = [t.name for t in asyncio.run(bto_mcp.mcp.list_tools())]
+            bto_mcp.vault_new_project("shop")
+            bto_mcp.vault_save("shop", "rule", "Prices", "In pesos")
+            self.assertIn("In pesos", bto_mcp.vault_open("shop"))
+        self.assertIn("vault_save", names)
 
 
 if __name__ == "__main__":

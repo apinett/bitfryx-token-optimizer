@@ -10,6 +10,8 @@ agents.
 - **n8n**: turns a workflow export into a compact outline (nodes, parameters, connections).
 - **Logs**: keeps tracebacks and errors with context plus the end of the log, collapsing repeats.
 - **Long sessions**: a handoff template to continue in a fresh chat without dragging everything.
+- **Vault**: decisions, rules and style as Markdown notes shared across chats and projects, compatible
+  with Obsidian and synced through your own private Git repository.
 - **Security**: skips `.env`, keys and credential files, and redacts tokens by content
   (Anthropic, OpenAI, Meta/WhatsApp, Resend, GitHub, Google, Slack, JWTs, connection strings).
 
@@ -21,7 +23,7 @@ Example measurements (estimated, characters/4):
 | 2,500-line log | ~43,000 tokens | ~270 |
 | Task in a 39-file repo (5 relevant files) | ~44,000 tokens | ~2,200 |
 
-The skill itself costs about 190 tokens while idle (its description) and about 1.3k when it fires.
+The skill itself costs about 250 tokens while idle (its description) and about 2.3k when it fires (estimates).
 
 ## Install
 
@@ -34,7 +36,7 @@ npx skills add apinett/bitfryx-token-optimizer      # any compatible agent
 ```
 
 ```bash
-pipx install bitfryx-token-optimizer                # Python package: bitfryx, bitfryx-n8n, bitfryx-log, bitfryx-mcp
+pipx install bitfryx-token-optimizer                # Python package: bitfryx, bitfryx-n8n, bitfryx-log, bitfryx-vault, bitfryx-mcp
 ```
 
 Claude app: upload the `.skill` file from the
@@ -78,12 +80,49 @@ Use the bitfryx-token-optimizer skill in session mode from the first message of 
 
 In Spanish: `Usá el skill bitfryx-token-optimizer en modo sesión desde el primer mensaje de cada conversación.`
 
-**Cost and limits.** Invoking the skill costs about 1.3k tokens once; the Claude Code hook adds
-about 470 tokens when the project turned it on and nothing when it did not. It changes how the
+**Cost and limits.** Invoking the skill costs about 2.3k tokens once; the Claude Code hook adds
+about 510 tokens when the project turned it on and nothing when it did not. It changes how the
 conversation is handled from that moment on; it does not shrink what was already in the chat,
 and the Claude app exposes no live token counter. In very long chats the history may be
 summarized: in Claude Code the hook re-applies the rules after compaction; elsewhere, invoke
 the skill again or start a new chat from the handoff.
+
+## Vault: one memory for all your projects
+
+A vault is a folder of Markdown notes, with one subfolder per project and a `_global` one. What you
+decide is stored **in your exact words**, separate from any summary. It opens in Obsidian, but
+Obsidian is not required.
+
+1. Create an **empty, private** repository on GitHub, e.g. `my-vault` (no README).
+2. Create the vault (`--lang es` for Spanish folder names):
+
+   ```bash
+   bitfryx-vault init ~/vaults/personal --name personal --remote https://github.com/YOU/my-vault.git
+   bitfryx-vault new shop --summary "Online shop"
+   bitfryx-vault sync
+   ```
+
+   On another device, the same `init` command connects to the existing vault. Without the PyPI
+   package, use `python skills/bitfryx-token-optimizer/scripts/vault.py` instead of `bitfryx-vault`.
+3. In a chat with the skill, just say it:
+
+| You say | What happens |
+|---|---|
+| "Open project shop" | Loads its rules, style, last session and decisions |
+| "We'll use Stripe, save it" | Saves your words as a decision and tells you where |
+| "Bring the login from orbyx here" | Links the note (follows changes) or copies it (frozen, with its origin) |
+| "Close the session" | Saves the summary and proposes what else is worth keeping; you choose |
+
+- Only what you **explicitly** decide is saved on the spot. A replaced decision stays as history.
+- Work and personal? Create two vaults: they never mix, and each one syncs with its own repository.
+- `sync` uploads nothing if it finds a secret, if the GitHub repository is public, or if the same
+  note changed on two devices.
+- Coming from `bto.py remember`? `bitfryx-vault import-memory REPO --into PROJECT`.
+
+**Where it works.** Any agent that can run commands on the machine that has the vault (Claude Code,
+Codex, Cursor…), and Claude Desktop through MCP ([docs/INSTALL.md](docs/INSTALL.md)). The Claude app's
+own workspace does not keep files between chats, so there the agent must be able to clone and push
+the private repository.
 
 ## Claude Desktop, step by step
 
@@ -183,6 +222,7 @@ python $S/bto.py -C PATH outline                 # map: files + classes/function
 python $S/bto.py -C PATH pack "task"             # ready-to-paste context
 python $S/n8n_slim.py workflow.json              # compact n8n workflow
 python $S/log_trim.py app.log --grep ORD-10      # trimmed log
+python $S/vault.py --help                        # memory shared across projects
 ```
 
 ## Layout
@@ -237,6 +277,35 @@ Usá el skill bitfryx-token-optimizer en modo sesión desde el primer mensaje de
 
 En Claude Code con el plugin, también podés correr `bitfryx session on` en el proyecto: el hook
 aplica las reglas al iniciar cada sesión y después de cada compactación (`session off` lo apaga).
+
+### Vault: una memoria para todos tus proyectos
+
+Un vault es una carpeta de notas Markdown, con una subcarpeta por proyecto y una `_global`. Lo que
+decidís se guarda **con tus palabras textuales**, aparte de cualquier resumen. Se abre con Obsidian,
+pero no hace falta tenerlo.
+
+1. Creá en GitHub un repo **privado y vacío** (sin README), por ejemplo `mi-vault`.
+2. Creá el vault:
+
+   ```bash
+   bitfryx-vault init ~/vaults/personal --name personal --lang es --remote https://github.com/VOS/mi-vault.git
+   bitfryx-vault new tienda --summary "Tienda online"
+   bitfryx-vault sync
+   ```
+
+   En otra PC, el mismo comando `init` se conecta al vault que ya existe.
+3. En el chat, con el skill activo:
+
+| Decís | Qué hace |
+|---|---|
+| "Abrí el proyecto tienda" | Carga reglas, estilo, última sesión y decisiones |
+| "Vamos con Stripe, guardalo" | Guarda tus palabras como decisión y te dice dónde |
+| "Traé el login de orbyx a este proyecto" | Lo enlaza (sigue los cambios) o lo copia (queda fijo, con su origen) |
+| "Cerrá la sesión" | Guarda el resumen y te propone qué más conservar; elegís vos |
+
+Se guarda en el momento sólo lo que decidís **explícitamente**. Para separar trabajo y personal, creá
+dos vaults: no se mezclan nunca. `sync` no sube nada si encuentra un secreto, si el repo de GitHub es
+público o si la misma nota cambió en dos dispositivos.
 
 ### Claude Desktop paso a paso
 

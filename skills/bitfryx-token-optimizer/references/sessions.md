@@ -45,6 +45,7 @@ the next chat's `pack`). Write the handoff in the user's language.
   `pack` includes it automatically.
 - Otherwise: hand it over as a text block to paste when opening the new chat, or save it as
   `HANDOFF.md` in the repository if the user prefers.
+- If the project is in a vault: `vault.py close PROJECT -` (see `vault.md`); all sessions are kept.
 - Durable items (rules, constraints) also go to `remember`, because handoffs get replaced and
   memory does not.
 

@@ -35,7 +35,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 SESSION_MARKER = "session-mode"  # <project>/.bitfryx/session-mode turns the Claude Code session hook on
 DEFAULT_COUNT_MODEL = "claude-sonnet-5-5"
 STATE = ".bitfryx"

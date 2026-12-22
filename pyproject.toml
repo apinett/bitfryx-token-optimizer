@@ -32,6 +32,7 @@ bitfryx = "bitfryx_bto.bto:main"
 bitfryx-n8n = "bitfryx_bto.n8n_slim:main"
 bitfryx-log = "bitfryx_bto.log_trim:main"
 bitfryx-mcp = "bitfryx_bto.bto_mcp:main"
+bitfryx-vault = "bitfryx_bto.vault:main"
 
 [project.urls]
 Homepage = "https://github.com/apinett/bitfryx-token-optimizer"

@@ -30,7 +30,7 @@ On Claude Code 2.1.275 or later, one step also works:
 /plugin install bitfryx-token-optimizer --marketplace apinett/bitfryx-token-optimizer
 ```
 
-The plugin loads the skill (about 190 tokens always loaded for its description, about 1.3k
+The plugin loads the skill (about 250 tokens always loaded for its description, about 2.3k
 when it fires) and an opt-in SessionStart hook for session mode: it stays silent unless a
 project runs `bitfryx session on` (see the README's "Session mode"). It starts no MCP server;
 add one yourself if you want it (see below).
@@ -44,7 +44,7 @@ where you manage skills in Claude. The scripts then run in Claude's own workspac
 ## Python package (PyPI)
 
 The scripts are also published as a package, with four commands: `bitfryx` (index, map, pack,
-memory, handoff, tokens), `bitfryx-n8n`, `bitfryx-log` and `bitfryx-mcp`.
+memory, handoff, tokens), `bitfryx-n8n`, `bitfryx-log`, `bitfryx-vault` and `bitfryx-mcp`.
 
 ```bash
 pipx install bitfryx-token-optimizer          # or: pip install --user bitfryx-token-optimizer
@@ -120,6 +120,21 @@ Tools exposed: `project_status`, `project_outline`, `search_project_files`,
 `build_task_context`, `get_project_memory`, `save_project_memory` (writes only to the local
 `.bitfryx/` memory). Config file locations change between client versions; check your client's
 MCP docs if one does not load.
+
+### Vault tools over MCP
+
+Create the vault first (README, "Vault"). Then use `--vault NAME` instead of, or together with,
+`--root`. Each server reaches only the vault it names, so use one entry per vault:
+
+```json
+"bitfryx-vault-personal": {
+  "command": "uvx",
+  "args": ["--from", "bitfryx-token-optimizer[mcp]", "bitfryx-mcp", "--vault", "personal"]
+}
+```
+
+Tools: `vault_open`, `vault_projects`, `vault_new_project`, `vault_save`, `vault_search`,
+`vault_show`, `vault_bring`, `vault_close` and `vault_sync` (the only one that uses the network).
 
 ## Agents without skills or MCP
 
